@@ -36,6 +36,7 @@ import {
 import { cashText, crowdLine, ownPitch } from './financeui.ts';
 import { type StaffNote, dealLine, releaseButton, skillText, staffActions, wireStaff } from './staffui.ts';
 import { type SecondUi, secondCard, secondHtml } from './secondui.ts';
+import { type RecordsUi, recordsHtml, wireRecords } from './recordsui.ts';
 import { type RankingsUi, type SelectUi, rankingsHtml, nationHtml, selectionHtml, wireSelection } from './national.ts';
 
 installGrass();
@@ -222,14 +223,14 @@ function home() {
   </div>`;
   root().querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => { newMode = b.getAttribute('data-new') as SeasonMode; go(newSeasonScreen); }));
   const onSave = (attr: string, f: () => void) => root().querySelectorAll(`[${attr}]`).forEach((b) => b.addEventListener('click', () => { save = savedIn(b.getAttribute(attr) as SeasonMode); f(); }));
-  onSave('data-cont', () => { hubTab = 'overview'; go(hub); });
+  onSave('data-cont', () => { recordsUi.scope = undefined; hubTab = 'overview'; go(hub); });
   onSave('data-down', downloadSave);
   $('hQuick').addEventListener('click', () => quickMatch('Balanced (day 1)', 1 + Math.floor(Math.random() * 99999), 0));
   $('hLoad').addEventListener('click', () => ($('hFile') as HTMLInputElement).click());
   $('hFile').addEventListener('change', async (e) => {
     const f = (e.target as HTMLInputElement).files?.[0];
     if (!f) return;
-    try { save = upgrade(JSON.parse(await f.text(), renameOldPlans) as Save); persist(); hubTab = 'overview'; go(hub); } catch { alertLine('That file is not a Cricket Manager save.'); }
+    try { save = upgrade(JSON.parse(await f.text(), renameOldPlans) as Save); persist(); recordsUi.scope = undefined; hubTab = 'overview'; go(hub); } catch { alertLine('That file is not a Cricket Manager save.'); }
   });
 }
 function alertLine(t: string) {
@@ -267,6 +268,7 @@ function newSeasonScreen() {
     if (old && old.season.champion === undefined && !confirm(`Start a new season? Your current ${newMode} season will be replaced.`)) return;
     save = { season: newSeason(1 + Math.floor(Math.random() * 999999), managed, { mode: newMode }) };
     bg.clear();
+    recordsUi.scope = undefined;
     squadView = managed === AUS_TEAM ? 'select' : 'list';
     hubTab = 'overview';
     persist();
@@ -275,13 +277,15 @@ function newSeasonScreen() {
 }
 
 // ---------------------------------------------------------------- the hub
-type HubTab = 'overview' | 'squad' | 'fixtures' | 'table' | 'stats' | 'rankings' | 'coaches' | 'finance' | 'scouting';
-const TAB_ICONS: Record<HubTab, string> = { overview: 'home', squad: 'users', fixtures: 'calendar', table: 'table', stats: 'chart', rankings: 'star', coaches: 'dumbbell', finance: 'cup', scouting: 'eye' };
+type HubTab = 'overview' | 'squad' | 'fixtures' | 'table' | 'stats' | 'records' | 'rankings' | 'coaches' | 'finance' | 'scouting';
+const TAB_ICONS: Record<HubTab, string> = { overview: 'home', squad: 'users', fixtures: 'calendar', table: 'table', stats: 'chart', records: 'medal', rankings: 'star', coaches: 'dumbbell', finance: 'cup', scouting: 'eye' };
 /** Coaches, money and scouts belong to a state, and rankings need the full season's Tests. */
-const tabsFor = (s: Season): HubTab[] => ['overview', 'squad', 'fixtures', 'table', 'stats', ...(s.intl ? ['rankings' as const] : []), ...(isAus(s) ? [] : ['coaches' as const, 'finance' as const, 'scouting' as const])];
+const tabsFor = (s: Season): HubTab[] => ['overview', 'squad', 'fixtures', 'table', 'stats', 'records', ...(s.intl ? ['rankings' as const] : []), ...(isAus(s) ? [] : ['coaches' as const, 'finance' as const, 'scouting' as const])];
 /** Is the manager in charge of Australia? */
 const isAus = (s: Season) => s.managed === AUS_TEAM;
 const statsUi: StatsUi = { view: 'overview', team: 'all', player: null };
+/** The Records tab. The choice of side goes back to the manager's own with each save opened. */
+const recordsUi: RecordsUi = { view: 'headlines' };
 let hubTab: HubTab = 'overview';
 /** The squad page: the list, the first XI planner, a state's second XI or, for Australia, picking the squad. */
 let squadView: 'list' | 'planner' | 'select' | 'second' = 'list';
@@ -351,6 +355,10 @@ function hub() {
       body.querySelectorAll<HTMLElement>('[data-natpl]').forEach((b) => b.addEventListener('click', () => openSeasonPlayer(s, rankUi.open!, b.dataset.natpl!)));
       wireJob();
     };
+    draw();
+  }
+  if (hubTab === 'records') {
+    const draw = () => { body.innerHTML = recordsHtml(s, recordsUi); wireRecords(body, s, recordsUi, draw, (team, id) => openSeasonPlayer(s, team, id)); };
     draw();
   }
   if (hubTab === 'stats') {

@@ -31,6 +31,7 @@ const P: Record<string, string> = {
   chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-5M12 16V7M16 16v-8" stroke-width="2.6"/>',
   users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.500a6 6 0 0 1 12 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.600a5 5 0 0 1 4.5 4.9"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.500v4M15.5 3.500v4"/>',
+  medal: '<circle cx="12" cy="15" r="5.500"/><path d="M9 10.300L6 3h4.500l1.500 4 1.500-4H18l-3 7.300M12 13v4"/>',
   star: '<path d="M12 3.500l2.6 5.4 5.9.8-4.3 4.1 1 5.900L12 16.900l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
   gloves: '<path d="M7.5 21v-4L5 12.500V7a1.5 1.5 0 0 1 3 0v3.500V4.500a1.5 1.5 0 0 1 3 0v5-6a1.5 1.5 0 0 1 3 0v6-4.500a1.5 1.5 0 0 1 3 0V12l2-1.500a1.5 1.5 0 0 1 2 2.200L17.5 17v4z"/>',
   captain: '<circle cx="12" cy="12" r="8.5"/><path d="M15 9.300a4 4 0 1 0 0 5.4"/>',

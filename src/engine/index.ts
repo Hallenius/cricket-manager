@@ -59,3 +59,4 @@ export * from './tournament/staff.ts';
 export * from './tournament/scouting.ts';
 export * from './tournament/second.ts';
 export * from './tournament/club.ts';
+export * from './tournament/records.ts';
