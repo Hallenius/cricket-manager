@@ -6,6 +6,7 @@ import {
   type Season, type Player, type PlayerSeasonStats, type ZoneCell, type ScoutNote,
 } from '../src/engine/index.ts';
 import { POS_TH, posTd } from './sorttable.ts';
+import { teamScore } from './scores.ts';
 import {
   columns, esc, kindsPie, overviewOf, runSourceBars, scatter, scoreBands, sumKinds, wicketColumns, wicketMapSvg, SCORE_BANDS, type Dot,
 } from './charts.ts';
@@ -229,7 +230,7 @@ function overviewHtml(season: Season, players: PlayerSeasonStats[], team: 'all' 
   return `<div class="tiles">${tiles.join('')}</div><div class="grid2 tight">
     ${box(all ? 'How batters got out' : 'How their batters got out', kindsPie(outs, 'How batters got out'))}
     ${all ? '' : box('How their bowlers took wickets', kindsPie(taken, 'How bowlers took their wickets'))}
-    ${all ? '' : box('Every innings', columns(o.innings.map((i) => ({ label: `R${i.round}`, value: i.inn.runs, text: String(i.inn.runs), tip: `${i.inn.runs}${i.inn.wickets >= 10 ? ' all out' : `/${i.inn.wickets}${i.inn.declared ? ' dec' : ''}`}|Round ${i.round} ${i.opponent}|${i.inn.overs} overs, ${ORDINALS[i.no - 1] ?? ''} innings of the match` })), { title: 'Runs in each team innings' }))}
+    ${all ? '' : box('Every innings', columns(o.innings.map((i) => ({ label: `R${i.round}`, value: i.inn.runs, text: String(i.inn.runs), tip: `${i.inn.wickets >= 10 ? `${i.inn.runs} all out` : `${teamScore(i.inn.runs, i.inn.wickets)}${i.inn.declared ? ' dec' : ''}`}|Round ${i.round} ${i.opponent}|${i.inn.overs} overs, ${ORDINALS[i.no - 1] ?? ''} innings of the match` })), { title: 'Runs in each team innings' }))}
     ${box(all ? 'Runs per wicket against pace and spin' : 'Their batting against pace and spin', hBars(paceSpin.map((v) => ({ label: v.name, value: per(v.runs, v.outs), text: v.outs ? per(v.runs, v.outs).toFixed(1) : '-', tip: `${v.name}|${v.runs} runs off ${v.balls} balls, ${v.outs} out|Strike rate ${((100 * v.runs) / v.balls).toFixed(0)}` })), { title: 'Runs per wicket against pace and spin' }))}
     ${all ? box('Batting: runs per wicket', teams(o.batting, false, 'Runs per wicket by team'), 'Longer is better.') : ''}
     ${all ? box('Bowling: runs conceded per wicket', teams(o.bowling, true, 'Runs conceded per wicket by team'), 'Shorter is better.') : ''}

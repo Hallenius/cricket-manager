@@ -2,6 +2,7 @@
 // side, the whole Shield, another state or Australia's Tests. What the records
 // are is worked out in src/engine/tournament/records.ts; this only lays them out.
 import { icon } from './icons.ts';
+import { scoresIn } from './scores.ts';
 import {
   AUS_TEAM, BLOCKATHON_BALLS, COLLAPSE_WICKETS, GROUNDS, MISERLY_BALLS, STATES, bunnies, careerList, careers, cups, isNation, listOf, ordinal, pairs, qualification, recordBook, seasonLabel, sideOf, squadOf, umpireList,
   type CareerLine, type CareerStat, type ListId, type RecordBook, type RecordEntry, type Scope, type Season,
@@ -46,9 +47,11 @@ export function recordsHtml(s: Season, ui: RecordsUi): string {
   /** On one side's own page a team record is told by who it was against. */
   const against = (e: RecordEntry) => !e.names && !wide;
   const where = (e: RecordEntry) => [e.opp === undefined || against(e) ? '' : `v ${sideOf(e.opp).short}`, e.ground ? GROUNDS[e.ground].name : '', e.final ? 'final' : '', yearOf(e.y)].filter(Boolean).join(', ');
+  /** Records with players' names carry bowling figures; the rest carry team scores. */
+  const said = (e: RecordEntry, t: string) => (e.names ? t : scoresIn(t));
   const rowOf = (e: RecordEntry): Row => ({
     who: e.names ? e.names.map((n, i) => person(n, e.ids![i])).join(' and ') : esc(!against(e) ? sideOf(e.team).name : e.opp === undefined ? sentence(yearOf(e.y)) : `v ${sideOf(e.opp).name}`),
-    ...(wide && e.names ? { team: e.team } : {}), text: e.text, note: [e.note, against(e) && e.opp === undefined ? '' : where(e)].filter(Boolean).map((x) => esc(x!)).join('. '), fresh: year > book.since && e.y === year,
+    ...(wide && e.names ? { team: e.team } : {}), text: said(e, e.text), note: [e.note && said(e, e.note), against(e) && e.opp === undefined ? '' : where(e)].filter(Boolean).map((x) => esc(x!)).join('. '), fresh: year > book.since && e.y === year,
   });
   const list = (id: ListId, title: string, hint?: string): Board => ({ title, ...(hint ? { hint } : {}), rows: listOf(book, id, scope).map(rowOf) });
   const span = (x: CareerLine) => (wide ? { team: x.teams[0] } : {});
@@ -93,7 +96,7 @@ export function recordsHtml(s: Season, ui: RecordsUi): string {
 
   function aggregates(): Board { return { title: 'Most runs in a match', hint: 'Both sides together', rows: listOf(book, 'aggregate', scope).map(matchRow) }; }
   function ties(): Board { return { title: 'Tied matches', hint: 'The latest first', rows: listOf(book, 'ties', scope).map(matchRow) }; }
-  function matchRow(e: RecordEntry): Row { return { ...rowOf(e), who: `${esc(sideOf(e.team).name)} v ${esc(sideOf(e.opp!).name)}`, note: [e.note, GROUNDS[e.ground!].name, yearOf(e.y)].filter(Boolean).map((x) => esc(x!)).join('. ') }; }
+  function matchRow(e: RecordEntry): Row { return { ...rowOf(e), who: `${esc(sideOf(e.team).name)} v ${esc(sideOf(e.opp!).name)}`, note: [e.note && said(e, e.note), GROUNDS[e.ground!].name, yearOf(e.y)].filter(Boolean).map((x) => esc(x!)).join('. ') }; }
   function bunnyBoard(): Board { return { title: 'Bunnies', hint: 'The batters a bowler keeps getting out', rows: bunnies(book, scope).map((x) => ({ who: person(x.names[0], x.ids[0]), ...(wide ? { team: x.team } : {}), text: `${x.times}`, note: `got out ${person(x.names[1], x.ids[1])} ${x.times} times` })) }; }
   function pairBoard(): Board { return { title: 'Most runs as a pair', rows: pairs(book, scope).map((x) => ({ who: `${person(x.names[0], x.ids[0])} and ${person(x.names[1], x.ids[1])}`, ...(wide ? { team: x.team } : {}), text: `${x.runs}`, note: `${x.stands} stand${x.stands === 1 ? '' : 's'}, ${x.hundreds} of a hundred or more` })) }; }
   function umpires(): Board { return { title: 'Umpiring howlers', hint: 'Wrong decisions on the field', rows: umpireList(book, test).filter((u) => u.mistakes).slice(0, 10).map((u) => ({ who: esc(u.name), text: `${u.mistakes}`, note: `in ${u.matches} match${u.matches === 1 ? '' : 'es'}` })) }; }

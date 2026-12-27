@@ -9,6 +9,7 @@ import type { ReplayView } from './replaytimeline.ts';
 import { setSound, soundSettings } from './replaysound.ts';
 import { type Highlight, type HighlightLevel, type ReelSpan, highlightAt, highlightTag, isHighlight, pickReel } from './highlights.ts';
 import { icon } from './icons.ts';
+import { fallText, scoreOrder, scoresIn, setScoreOrder, teamScore, teamScoreFor } from './scores.ts';
 import { POS_TH, posTd } from './sorttable.ts';
 import { openPlayerDialog, handLabel } from './stats.ts';
 import { openFieldEditor } from './fieldeditor.ts';
@@ -116,7 +117,7 @@ function stateHtml(s: MatchState): string {
   const under = !s.awaiting && sum.balls > 0;
   const scores = (t: number) => s.summaries.filter((x) => x.battingTeam === t && (x.balls > 0 || x !== sum)).map((x) => {
     const live = x === sum && under;
-    return `<span class="${live ? 'live' : ''}"><small>(${oversStr(x.balls)} ov)</small> ${x.runs}${x.wickets >= 10 ? '' : `/${x.wickets}`}${x.declared ? 'd' : ''}</span>`;
+    return `<span class="${live ? 'live' : ''}"><small>(${oversStr(x.balls)} ov)</small> ${x.wickets >= 10 ? x.runs : teamScore(x.runs, x.wickets)}${x.declared ? 'd' : ''}</span>`;
   }).join('<i>&amp;</i>') || '<small>Yet to bat</small>';
   const sides = [s.battingFirst, 1 - s.battingFirst].map((t) => `<div class="sgside${t === bi && under ? ' on' : ''}">${badge(t)}<b>${esc(s.teams[t].name)}</b><span class="sgscore">${scores(t)}</span></div>`).join('');
   const lead = battingLead(s), tgt = chaseTarget(s), runsOf = (n: number) => `${n} run${n === 1 ? '' : 's'}`;
@@ -126,7 +127,7 @@ function stateHtml(s: MatchState): string {
   const span = Math.min(10, s.innings.overs), late = s.log.filter((l) => l.innings === s.inningsNo && l.label && Number(l.label.split('.')[0]) >= s.innings.overs - span);
   const r10 = late.reduce((a, l) => a + l.runs + l.extras, 0), w10 = late.filter((l) => l.wicket).length;
   const left = oversLeft(s), facts = [
-    ...(under ? [`Run rate ${((6 * sum.runs) / sum.balls).toFixed(2)}`, `Last ${span} overs ${r10}/${w10} (${(r10 / span).toFixed(2)})`] : []),
+    ...(under ? [`Run rate ${((6 * sum.runs) / sum.balls).toFixed(2)}`, `Last ${span} overs ${teamScore(r10, w10)} (${(r10 / span).toFixed(2)})`] : []),
     ...(Number.isFinite(left) ? [`${Math.max(0, left)} overs left in the match`, ...(tgt !== null && left > 0 ? [`Required rate ${(Math.max(0, tgt - s.innings.runs) / left).toFixed(2)}`] : [])] : [])];
   let tables = '';
   if (under) {
@@ -140,7 +141,7 @@ function stateHtml(s: MatchState): string {
     tables = `<div class="scroll"><table class="sheet sgtable"><thead><tr><th>Batters</th>${th(['R', 'B', '4s', '6s', 'SR'])}</tr></thead><tbody>${batters}</tbody>
       <thead><tr><th>Bowlers</th>${th(['O', 'M', 'R', 'W', 'Econ'])}</tr></thead><tbody>${bowlers}</tbody></table></div>
       <dl class="sgfoot"><div><dt>Partnership</dt><dd>${runsOf(sr)} off ${oversStr(sb)} overs${sb ? ` (${((6 * sr) / sb).toFixed(2)} an over)` : ''}</dd></div>
-      <div><dt>Last wicket</dt><dd>${fow ? `${esc(fow[3])}${gone ? ` ${gone.runs} (${gone.balls})${gone.out ? `, ${esc(gone.out)}` : ''}` : ''}, at ${fow[1]}/${fow[2]} (${fow[4]} ov)` : 'None yet'}</dd></div></dl>`;
+      <div><dt>Last wicket</dt><dd>${fow ? `${esc(fow[3])}${gone ? ` ${gone.runs} (${gone.balls})${gone.out ? `, ${esc(gone.out)}` : ''}` : ''}, at ${teamScore(fow[1], fow[2])} (${fow[4]} ov)` : 'None yet'}</dd></div></dl>`;
   } else tables = `<p class="note">${s.awaiting ? 'The innings is over.' : `${esc(bat.name)} are about to start their innings against ${esc(opp.name)}.`}</p>`;
   return `${sides}<p class="sghead">${esc(head)}</p><p class="muted">${facts.map(esc).join(' &middot; ')}</p>${tables}`;
 }
@@ -169,7 +170,7 @@ function sessionHtml(s: MatchState, from: SessionMark | null): string {
     if (b <= 0 && r <= 0 && w <= 0) return;
     runs += r; wkts += w; balls += b;
     const team = now.battingTeam;
-    parts.push(`<li><b>${esc(s.teams[team].name)}</b> ${r} for ${w} off ${oversStr(b)} overs, now ${now.runs}/${now.wickets}${now.declared ? ' declared' : ''}</li>`);
+    parts.push(`<li><b>${esc(s.teams[team].name)}</b> ${teamScoreFor(r, w)} off ${oversStr(b)} overs, now ${teamScore(now.runs, now.wickets)}${now.declared ? ' declared' : ''}</li>`);
     for (const [n, c] of Object.entries(now.card)) {
       const p = then?.card[n];
       const d = { runs: c.runs - (p?.runs ?? 0), balls: c.balls - (p?.balls ?? 0), fours: c.fours - (p?.fours ?? 0), sixes: c.sixes - (p?.sixes ?? 0) };
@@ -654,7 +655,7 @@ function renderBoard() {
   const bat = battingSide(s);
   const sum = s.summaries[s.inningsNo];
   $('boardCard').style.setProperty('--team', teamColour(battingIndex(s)));
-  $('tot').innerHTML = `${badge(battingIndex(s))} ${esc(bat.name)} <span class="figs">${v.runs}/${v.wkts}</span> <small>(${oversStr(v.legal)} ov)</small>`;
+  $('tot').innerHTML = `${badge(battingIndex(s))} ${esc(bat.name)} <span class="figs">${teamScore(v.runs, v.wkts)}</span> <small>(${oversStr(v.legal)} ov)</small>`;
   const rr = v.legal ? (v.runs / v.legal) * 6 : 0;
   const bits: string[] = [];
   if (s.format.inningsPerSide === 2) bits.push(`${ordinal(Math.floor(s.inningsNo / 2))} innings${sum.followingOn ? ' (following on)' : ''}`);
@@ -667,7 +668,7 @@ function renderBoard() {
   bits.push(`Run rate ${rr.toFixed(2)}`);
   if (s.format.days) bits.push(`${Math.max(0, oversLeft(s))} overs left in the match`);
   $('totSub').innerHTML = esc(bits.join('. ')) + '.';
-  const prior = s.summaries.slice(0, s.inningsNo).map((x) => `${esc(s.teams[x.battingTeam].name)} ${x.runs}/${x.wickets}${x.declared ? 'd' : ''}`);
+  const prior = s.summaries.slice(0, s.inningsNo).map((x) => `${esc(s.teams[x.battingTeam].name)} ${teamScore(x.runs, x.wickets)}${x.declared ? 'd' : ''}`);
   $('prior').innerHTML = prior.length ? prior.join(' &middot; ') : '';
   $('result').textContent = !pending && s.result ? s.result : '';
 
@@ -707,7 +708,7 @@ function renderBoard() {
 
   const over = pending ? s.innings.overs + 1 : s.innings.overs;
   const conceded = balls.reduce((n, b) => n + b.outcome.runs + b.outcome.extras, 0);
-  $('pbScore').textContent = `${v.runs}/${v.wkts}`;
+  $('pbScore').textContent = teamScore(v.runs, v.wkts);
   $('pbLabel').innerHTML = balls.length ? `${pending ? 'This over' : 'Last over'}${over ? ` (${over})` : ''}<br>${conceded} run${conceded === 1 ? '' : 's'}, ${esc(balls[0].bowler)}` : 'No balls bowled yet';
 
   const c = matchClock(s);
@@ -806,10 +807,10 @@ function renderCommentary(flash = false) {
     }
     const cls = l.wicket ? 'w' : l.boundary ? 'b4' : l.review ? 'rv' : '';
     const rn = l.wicket ? 'W' : l.extras ? `${l.runs + l.extras}x` : l.runs ? String(l.runs) : '•';
-    if (!l.label) { out.push(`<li class="eo">${esc(l.text)}</li>`); continue; }
+    if (!l.label) { out.push(`<li class="eo">${esc(scoresIn(l.text))}</li>`); continue; }
     const rp = (l.wicket || l.review) && replayFor(l.innings, l.label) ? ` <button class="rp" data-rp="${l.innings}|${esc(l.label)}">${icon('cube')}Replay</button>` : '';
     out.push(`<li class="${cls}${flash && i >= log.length - (pending ? 1 : 6) ? ' new' : ''}"><span class="lb">${esc(l.label)}</span><span class="rn">${rn}</span><span>${esc(l.text.startsWith(l.label + ' ') ? l.text.slice(l.label.length + 1) : l.text)}${rp}</span></li>`);
-    if (l.endOfOver && !(pending && i === log.length - 1 && pending.shown < pending.next.lastOver!.balls.length)) out.push(`<li class="eo oe">${esc(l.endOfOver)}</li>`);
+    if (l.endOfOver && !(pending && i === log.length - 1 && pending.shown < pending.next.lastOver!.balls.length)) out.push(`<li class="eo oe">${esc(scoresIn(l.endOfOver))}</li>`);
   }
   items.push(...out.reverse());
   $('comm').innerHTML = items.join('') || '<li class="eo">Play has not started. Use the buttons above to bowl the first ball.</li>';
@@ -859,9 +860,10 @@ function renderScorecards() {
   $('scorecard').innerHTML = `
     <table class="sheet"><thead><tr><th>Batter</th><th class="r">R</th><th class="r">B</th><th class="r">4s</th><th class="r">6s</th><th class="r">SR</th></tr></thead><tbody>${batRows}
     <tr><td>Extras</td><td class="r">${extras}</td><td colspan="4"></td></tr>
-    <tr><td><b>Total</b></td><td class="r"><b>${sum.runs}/${sum.wickets}${sum.declared ? ' dec' : ''}</b></td><td colspan="4" class="r">${oversStr(sum.overs * 6 + 0)} overs</td></tr></tbody></table>
-    <p class="note">Fall of wickets: ${sum.fallOfWickets.length ? sum.fallOfWickets.map(esc).join('; ') : 'none yet'}</p>
-    <table class="sheet"><thead><tr><th>Bowler</th><th class="r">O</th><th class="r">M</th><th class="r">R</th><th class="r">W</th><th class="r">Econ</th></tr></thead><tbody>${bowlRows || '<tr><td colspan="6">Yet to bowl</td></tr>'}</tbody></table>`;
+    <tr><td><b>Total</b></td><td class="r"><b>${teamScore(sum.runs, sum.wickets)}${sum.declared ? ' dec' : ''}</b></td><td colspan="4" class="r">${oversStr(sum.overs * 6 + 0)} overs</td></tr></tbody></table>
+    <p class="note">Fall of wickets: ${sum.fallOfWickets.length ? sum.fallOfWickets.map((x) => esc(fallText(x))).join('; ') : 'none yet'}</p>
+    <table class="sheet"><thead><tr><th>Bowler</th><th class="r">O</th><th class="r">M</th><th class="r">R</th><th class="r">W</th><th class="r">Econ</th></tr></thead><tbody>${bowlRows || '<tr><td colspan="6">Yet to bowl</td></tr>'}</tbody></table>
+    <button id="bScores" style="margin-top:10px">Show scores as ${scoreOrder() === 'wickets' ? '245/3' : '3/245'}</button>`;
 }
 
 const band = (v: number) => (v <= 5 ? 'a1' : v <= 10 ? 'a2' : v <= 15 ? 'a3' : 'a4');
@@ -1407,7 +1409,7 @@ function openDeclare() {
     tiles = `${fact(`${them} need`, String(o.target))}${fact('Overs left', overs)}${o.rate !== undefined ? fact('Rate they need', `${o.rate.toFixed(2)} an over`) : ''}`;
     text = `${them} need ${o.target} to win${o.rate !== undefined ? ` at ${o.rate.toFixed(2)} an over` : ''}. You need 10 wickets${o.oversPerWicket !== undefined ? `, one every ${o.oversPerWicket.toFixed(1)} overs` : ''}. If neither happens, it\u2019s a draw.`;
   } else if (o.kind === 'moreToCome') {
-    tiles = `${fact('Your score', `${s.innings.runs}/${s.innings.wickets}`)}${s.inningsNo > 0 ? fact(o.lead >= 0 ? 'Lead' : 'Behind by', String(Math.abs(o.lead))) : ''}${fact('Overs left', overs)}${o.followOn ? fact('To avoid the follow-on', String(o.followOn)) : ''}`;
+    tiles = `${fact('Your score', teamScore(s.innings.runs, s.innings.wickets))}${s.inningsNo > 0 ? fact(o.lead >= 0 ? 'Lead' : 'Behind by', String(Math.abs(o.lead))) : ''}${fact('Overs left', overs)}${o.followOn ? fact('To avoid the follow-on', String(o.followOn)) : ''}`;
     text = `There\u2019s no run chase yet: ${s.inningsNo === 0 ? 'both sides can still bat again' : `${them} bat again before you do`}.${o.followOn ? ` ${them} need ${o.followOn} to avoid the follow-on.` : ''} To win you need 20 wickets in the match, and it\u2019s a draw if time runs out.`;
   } else if (o.kind === 'gifting') {
     tiles = `${fact('Behind by', String(-o.lead))}${fact('Overs left', overs)}`;
@@ -1416,7 +1418,7 @@ function openDeclare() {
     tiles = `${fact('Runs short', String(-o.lead + 1))}${fact('Overs left', overs)}`;
     text = `This is the last innings, so declaring gives up the chase and ${them} win.`;
   }
-  $('decBody').innerHTML = `<p>${esc(us)} are ${s.innings.runs}/${s.innings.wickets}.</p><div class="tiles">${tiles}</div><p${o.kind === 'gifting' || o.kind === 'conceding' ? ' class="decwarn"' : ''}>${esc(text)}</p>`;
+  $('decBody').innerHTML = `<p>${esc(us)} are ${teamScore(s.innings.runs, s.innings.wickets)}.</p><div class="tiles">${tiles}</div><p${o.kind === 'gifting' || o.kind === 'conceding' ? ' class="decwarn"' : ''}>${esc(text)}</p>`;
   ($('decDlg') as HTMLDialogElement).showModal();
 }
 
@@ -1790,7 +1792,7 @@ function startClip() {
 }
 function scoreStrip(h: Highlight, after: boolean) {
   const s = after ? h.after : h.before;
-  $('rpScore').innerHTML = `${badge(h.team)} <b>${s.runs}/${s.wkts}</b> <span>${oversStr(s.legal)} ov</span>`;
+  $('rpScore').innerHTML = `${badge(h.team)} <b>${teamScore(s.runs, s.wkts)}</b> <span>${oversStr(s.legal)} ov</span>`;
 }
 /** The clip has got to the moment: say what happened. */
 function reveal() {
@@ -2130,6 +2132,14 @@ function wire() {
     }
     renderAll();
     changed();
+  });
+  $('scorecard').addEventListener('click', (e) => {
+    if (!(e.target as HTMLElement).closest('#bScores')) return;
+    setScoreOrder(scoreOrder() === 'wickets' ? 'runs' : 'wickets');
+    renderBoard();
+    renderCommentary();
+    renderScorecards();
+    $('bScores').focus();
   });
   $('bWheel').addEventListener('click', () => {
     wheelOn = !wheelOn;

@@ -4,6 +4,7 @@
 import { mountMatch } from './matchcentre.ts';
 import { installGrass } from './grass.ts';
 import { icon } from './icons.ts';
+import { type ScoreOrder, scoreOrder, setScoreOrder, teamScore } from './scores.ts';
 import { mountPlanner } from './planner.ts';
 import { POS_TH, posCell, posTd, watchTables } from './sorttable.ts';
 import { devNews, type DevNews } from './devnews.ts';
@@ -220,7 +221,9 @@ function home() {
       </section>
     </div>
     <div class="bar small"><button id="hLoad">${icon('up')}Load a save file</button><input type="file" id="hFile" accept="application/json" hidden></div>
+    <section class="card homeset"><h2>Settings</h2><div class="sel"><label for="hScores">Team scores</label><select id="hScores">${([['wickets', 'Wickets first, 3/245 (Australian)'], ['runs', 'Runs first, 245/3']] as const).map(([v, l]) => `<option value="${v}" ${v === scoreOrder() ? 'selected' : ''}>${l}</option>`).join('')}</select></div></section>
   </div>`;
+  $('hScores').addEventListener('change', (e) => setScoreOrder((e.target as HTMLSelectElement).value as ScoreOrder));
   root().querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => { newMode = b.getAttribute('data-new') as SeasonMode; go(newSeasonScreen); }));
   const onSave = (attr: string, f: () => void) => root().querySelectorAll(`[${attr}]`).forEach((b) => b.addEventListener('click', () => { save = savedIn(b.getAttribute(attr) as SeasonMode); f(); }));
   onSave('data-cont', () => { recordsUi.scope = undefined; hubTab = 'overview'; go(hub); });
@@ -588,7 +591,7 @@ function overviewHtml(s: Season): string {
     const f = findFixture(s, save.live.fixtureId)!;
     const m = save.live.match;
     nextHtml = `<div class="card next"><h2>Match in progress</h2><p><b>${esc(nameOf(f.home))} v ${esc(nameOf(f.away))}</b> at ${esc(GROUNDS[f.ground].name)}</p>
-      <p>${m.summaries.map((x) => `${esc(m.teams[x.battingTeam].name)} ${x.runs}/${x.wickets}${x.declared ? 'd' : ''}`).join(' &middot; ')}</p>
+      <p>${m.summaries.map((x) => `${esc(m.teams[x.battingTeam].name)} ${teamScore(x.runs, x.wickets)}${x.declared ? 'd' : ''}`).join(' &middot; ')}</p>
       <div class="bar"><button class="go" id="resume">${icon('play')}Resume the match</button></div></div>`;
   } else if (isAus(s) && step?.kind !== 'test') {
     nextHtml = shieldStepHtml(s, step);
@@ -873,7 +876,7 @@ function resultRow(f: Fixture): string {
   const open = openResult === f.id;
   const tp = topPerformers(r.innings);
   const detail = open ? `<div class="resdetail">
-    ${r.innings.map((x, i) => `<div><b>${esc(sideOf(x.battingTeam === 0 ? f.home : f.away).name)} ${i < 2 ? '1st' : '2nd'} innings: ${x.runs}/${x.wickets}${x.declared ? ' dec' : ''} (${oversStr(x.overs)} ov)</b>
+    ${r.innings.map((x, i) => `<div><b>${esc(sideOf(x.battingTeam === 0 ? f.home : f.away).name)} ${i < 2 ? '1st' : '2nd'} innings: ${teamScore(x.runs, x.wickets)}${x.declared ? ' dec' : ''} (${oversStr(x.overs)} ov)</b>
       <span class="muted">${x.order.filter((n) => x.card[n]).map((n) => `${esc(n)} ${x.card[n].runs}${x.card[n].out ? '' : '*'}`).join(', ')}</span>
       <span class="muted">Bowling: ${x.bowlingOrder.map((n) => `${esc(n)} ${x.figures[n].wickets}-${x.figures[n].runs}`).join(', ')}</span></div>`).join('')}
     ${r.injuries?.length ? `<p class="muted">Injuries: ${r.injuries.map((h) => `${esc(h.name)} (${esc(INJURIES[h.injury].label)}${h.replacedBy ? `, replaced by ${esc(h.replacedBy)}` : ''})`).join(', ')}.</p>` : ''}

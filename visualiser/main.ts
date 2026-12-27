@@ -1,4 +1,5 @@
 import { labelFielder } from './fieldlabel.ts';
+import { teamScore } from './scores.ts';
 import {
   BATTER_POPPING_X, BATTER_STUMPS_X, BOWLER_POPPING_X, DELIVERY_PRESETS, PACE_DELIVERY_LABELS, PITCH, PITCH_PRESETS,
   LENGTH_PLANS, SAMPLE_BATTERS, SAMPLE_BOWLERS, playDrive, playShot, type ShotResult, type MockBatter,
@@ -490,7 +491,7 @@ function overCard() {
   const a = overRes.after;
   const [s0, s1] = overRes.allOut ? [null, null] : a.atCrease;
   $('overTitle').textContent = `Over ${overNo + 1}: ${overRes.runs} run${overRes.runs === 1 ? '' : 's'}${overRes.wickets ? `, ${overRes.wickets} wicket${overRes.wickets > 1 ? 's' : ''}` : ''}${overRes.maiden ? ', maiden' : ''}`;
-  $('score').innerHTML = `<b>${a.runs}/${a.wickets}</b><span>${overRes.allOut ? 'all out' : `after ${a.overs} over${a.overs === 1 ? '' : 's'} (ball ${a.overs} over${a.overs === 1 ? '' : 's'} old)`}</span>`
+  $('score').innerHTML = `<b>${teamScore(a.runs, a.wickets)}</b><span>${overRes.allOut ? 'all out' : `after ${a.overs} over${a.overs === 1 ? '' : 's'} (ball ${a.overs} over${a.overs === 1 ? '' : 's'} old)`}</span>`
     + (s0 && s1 ? `<span>Next over: ${s0.name} on strike, ${s1.name} at the other end. Bowler's energy ${Math.round(a.bowlerCondition.energy * 100)}%.</span>` : '')
     + (a.wear ? `<span>Pitch: ${a.wear.overs} overs of wear (about day ${(pitch.conditions.day).toFixed(1)}). Rough at this end: ${pitch.footmarks.filter((f) => f.cx > 10).map((f) => `${f.cy > 0 ? 'right-hander\'s off side' : 'right-hander\'s leg side'} ${Math.round(f.intensity * 100)}%`).join(', ') || 'none yet'}.</span>` : '');
   const done = a.overs;
