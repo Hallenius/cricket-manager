@@ -20,14 +20,16 @@ export interface Squad {
   captainId: string;
 }
 
-interface Slot { archetype: Archetype; allRounder?: boolean; bowlStyle?: BowlerStyle }
+interface Slot { archetype: Archetype; allRounder?: boolean; bowlStyle?: BowlerStyle; /** The first-choice keeper: always a decent one. */ firstKeeper?: boolean }
+/** The least a first-choice keeper is worth: Wicket-keeping, and Current Ability. */
+const FIRST_KEEPER = { keeping: 15, ca: 100 };
 
 function slots(rng: Rng): Slot[] {
   const r = <T>(xs: T[]) => xs[Math.floor(rng.next() * xs.length) % xs.length];
   const spinner = (): BowlerStyle => (rng.next() < 0.6 ? 'offSpin' : 'legSpin');
   return [
-    // Batters (7): two keepers, openers, middle order.
-    { archetype: 'keeper' }, { archetype: rng.next() < 0.6 ? 'keeper' : 'anchor' }, { archetype: 'opener' }, { archetype: 'opener' },
+    // Batters (7): two keepers (a decent one and a backup of any standard), openers, middle order.
+    { archetype: 'keeper', firstKeeper: true }, { archetype: 'keeper' }, { archetype: 'opener' }, { archetype: 'opener' },
     { archetype: r(['topOrder', 'anchor'] as Archetype[]) }, { archetype: r(['middleOrder', 'strokeMaker'] as Archetype[]) },
     { archetype: r(['strokeMaker', 'hitter', 'anchor', 'opener', 'topOrder', 'middleOrder', 'lowerOrder'] as Archetype[]) },
     // Bowlers (7): the attack.
@@ -60,11 +62,12 @@ export function generateSquad(name: string, short: string, seed: number, used: S
   const rng = createRng(deriveSeed(seed, `squad-${name}`));
   const players = slots(rng).map((slot, i) => {
     const age = drawAge(rng);
-    const ca = drawCa(rng, strength, age);
+    const drawn = drawCa(rng, strength, age);
+    const ca = slot.firstKeeper ? Math.max(FIRST_KEEPER.ca, drawn) : drawn;
     let nm = australianName(rng);
     for (let k = 0; used.has(nm) && k < 30; k++) nm = australianName(rng);
     used.add(nm);
-    return generatePlayer(slot.archetype, deriveSeed(seed, `${name}-${i}`), { ca, name: nm, age, allRounder: slot.allRounder, bowlStyle: slot.bowlStyle });
+    return generatePlayer(slot.archetype, deriveSeed(seed, `${name}-${i}`), { ca, name: nm, age, allRounder: slot.allRounder, bowlStyle: slot.bowlStyle, minKeeping: slot.firstKeeper ? FIRST_KEEPER.keeping : undefined });
   });
   const captainId = players.reduce((a, b) => (captaincy(b) + b.ca / 20 > captaincy(a) + a.ca / 20 ? b : a), players[0]).id;
   return { name, short, players, captainId };
