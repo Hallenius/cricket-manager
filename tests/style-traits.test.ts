@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEFAULT_WEATHER, PITCH_PRESETS, SAMPLE_BATTERS, SAMPLE_BOWLERS, TRAITS, asBatter, asBowler, ballAfterOvers, batterMood, bowl, chooseShot, clashes, createPitch, createRng,
+  DEFAULT_WEATHER, PITCH_PRESETS, SAMPLE_BATTERS, SAMPLE_BOWLERS, TRAITS, alongGroundChance, asBatter, asBowler, ballAfterOvers, batterMood, bowl, chooseShot, clashes, createPitch, createRng,
   newSeason, planDelivery, playShot, pushesFieldBack, startStyle, styleTraitChances, targetBoost, teachTrait, teachableTraits, withDevelopment,
   type MatchConditions, type MockBatter, type Perceived, type StyleTraitId,
 } from '../src/engine/index.ts';
@@ -41,6 +41,20 @@ describe('batting-style traits', () => {
     assert.ok(left(['batOnBall']) < left([]) - 0.05, `${left(['batOnBall'])} v ${left([])}`);
   });
 
+  it('a batter who keeps it along the ground hits far fewer in the air', () => {
+    const air = (t: string[]) => {
+      let up = 0, hits = 0;
+      for (let i = 0; i < 1500; i++) {
+        const d = bowl(SAMPLE_BOWLERS[3], { type: 'stock', batter: 'right', wicket: 'over', lengthM: 2 + (i % 10) * 0.9, lineOffM: 0.05 + (i % 4) * 0.1 }, cond, 100 + i).result;
+        const r = playShot(d, { ...base, traits: t }, cond, 500 + i, { intent: 'attack', loft: 0.5 });
+        if (r.contact !== 'middle') continue;
+        hits++; if (r.launchAngleDeg > 10) up++;
+      }
+      return up / hits;
+    };
+    assert.ok(air(['alongGround']) < 0.5 * air([]), `${air(['alongGround'])} v ${air([])}`);
+  });
+
   it('an off-stump guard puts the pads in the way of the straight ball, worst with slow reflexes', () => {
     const pads = (t: string[], a: number) => {
       const b: MockBatter = { ...base, traits: t, technique: a, skill: a, mental: { ...base.mental, anticipation: a } as MockBatter['mental'] };
@@ -70,6 +84,17 @@ describe('Metronome', () => {
 });
 
 describe('who gets the style traits', () => {
+  it('keeping it along the ground can be taught, goes to patient drivers, and reaches players in saves that had the other traits', () => {
+    const share = all.filter((p) => p.dev!.traits.includes('alongGround')).length / all.length;
+    assert.ok(share > 0.02 && share < 0.2, `${share}`);
+    assert.ok(!TRAITS.alongGround.born);
+    const p = all.find((q) => q.dev!.traits.includes('alongGround'))!;
+    const temper = (aggression: number) => alongGroundChance({ ...p, mental: { ...p.mental, aggression } });
+    assert.ok(temper(6) > temper(15));
+    const loaded = withDevelopment({ ...p, dev: { ...p.dev!, traits: p.dev!.traits.filter((t) => t !== 'alongGround'), groundRolled: undefined } });
+    assert.ok(loaded.dev!.traits.includes('alongGround') && asBatter(loaded).traits!.includes('alongGround'));
+    assert.equal(withDevelopment(loaded), loaded);
+  });
   it('each turns up now and then, never with one that contradicts it', () => {
     for (const t of STYLE) {
       const share = all.filter((p) => p.dev!.traits.includes(t)).length / all.length;

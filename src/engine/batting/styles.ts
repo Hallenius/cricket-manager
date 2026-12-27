@@ -1,7 +1,7 @@
 // How a batter likes to go about an innings: the slow starter, the fast
 // starter, and those who pick out the spinners or the quicks to score off.
 import { clamp, lerp } from '../physics/math.ts';
-import type { MockBatter } from './shots.ts';
+import type { MockBatter, ShotType } from './shots.ts';
 
 /** Balls it takes a slow starter to get going, and a fast starter to settle into their usual game. */
 export const SLOW_START_BALLS = 60;
@@ -49,4 +49,16 @@ export function targetBoost(batter: Pick<MockBatter, 'traits'>, spin: boolean, f
 export function pushesFieldBack(batter: Pick<MockBatter, 'traits'>, runs: number, faced: number): number {
   if (!batter.traits?.includes('fastStarter') || runs < 12 || faced > 60) return 0;
   return 2 * clamp((runs / Math.max(1, faced) - 0.45) / 0.35, 0, 1);
+}
+
+/** The shot along the ground for one hit in the air (Likes to keep shots along the ground). */
+export function grounded(shot: ShotType, lineOffCrease: number): ShotType {
+  switch (shot) {
+    case 'loftedDrive': return lineOffCrease > 0.25 ? 'cover' : lineOffCrease > 0.05 ? 'off' : 'straight';
+    case 'slog': return lineOffCrease > 0.05 ? 'straight' : 'on';
+    case 'hook': return lineOffCrease > 0 ? 'sway' : 'duck';
+    case 'ramp': return 'glance';
+    case 'switchHit': return 'sweep';
+    default: return shot;
+  }
 }

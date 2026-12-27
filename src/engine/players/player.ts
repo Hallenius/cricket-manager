@@ -139,7 +139,7 @@ export function asBatter(p: Player, captain = false): MockBatter {
   };
 }
 
-const BAT_TRAITS = new Set(['sweepsSpin', 'leavesWell', 'attacksShort', 'usesFeet', 'accumulator', 'counterPuncher', 'frontFoot', 'backFoot', 'spinBackFoot', 'slogger', 'maverick', 'tailGuide', 'targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump']);
+const BAT_TRAITS = new Set(['sweepsSpin', 'leavesWell', 'attacksShort', 'usesFeet', 'accumulator', 'counterPuncher', 'frontFoot', 'backFoot', 'spinBackFoot', 'slogger', 'maverick', 'tailGuide', 'targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump', 'alongGround']);
 const BOWL_TRAITS = new Set(['heavyBall', 'attacksStumps', 'maverick', 'metronome']);
 
 const FIELD_TRAITS = new Set(['velcroHands', 'acrobat', 'bulletArm', 'deadeye']);

@@ -1,4 +1,4 @@
-import { guardError } from './styles.ts';
+import { grounded, guardError } from './styles.ts';
 import { BALL, BATTER_POPPING_X, BATTER_STUMPS_X, PITCH } from '../physics/constants.ts';
 import { type ShotSkills, skillValue } from './skills.ts';
 import type { DeliveryResult, MatchConditions, Sample, State } from '../physics/delivery.ts';
@@ -138,7 +138,7 @@ export interface MockBatter {
   confidence?: number;
   /** Their preferred places in the order, and the extra starting confidence for going in there (see players/positions.ts). */
   spot?: { from: number; to: number; by: number };
-  /** Batting traits: sweepsSpin, leavesWell, attacksShort, usesFeet, accumulator, counterPuncher, frontFoot, backFoot, spinBackFoot, slogger, maverick, tailGuide, targetsSpin, targetsPace, slowStarter, fastStarter, batOnBall, metronome, offStump. */
+  /** Batting traits: sweepsSpin, leavesWell, attacksShort, usesFeet, accumulator, counterPuncher, frontFoot, backFoot, spinBackFoot, slogger, maverick, tailGuide, targetsSpin, targetsPace, slowStarter, fastStarter, batOnBall, metronome, offStump, alongGround. */
   traits?: string[];
   /** Hidden personality (1-20): Pressure (handling stress) and Big moments. Default 10. */
   pressureAttr?: number;
@@ -949,20 +949,23 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
     const fam = SHOTS[shot].family;
     shot = level < 0.3 ? 'forwardDefence' : fam === 'none' || !SHOTS[shot].frontFoot || fam === 'cross' && shot !== 'slog' ? (level > 0.6 ? 'loftedDrive' : 'straight') : shot;
   }
+  // Likes to keep shots along the ground: drives it instead of lofting it, unless the orders are to swing at everything.
+  const keepsDown = !!batter.traits?.includes('alongGround') && !opts.shot && !opts.perfect;
+  if (keepsDown && judge.next() < (level > 1 ? 0.35 : 0.7)) shot = grounded(shot, perceived.lineOffCrease);
   // Going big: a pitched-up ball, a reason to take it on, and the power to clear the rope.
   if (!opts.shot && opts.loft && perceived.lengthM < 5 && perceived.lineOffCrease < 0.5 && !perceived.fullToss
       && (charge || ['straight', 'off', 'on', 'cover', 'loftedDrive', 'slog', 'push'].includes(shot))) {
     const set = batter.confidence === undefined ? 1 : clamp((batter.confidence - 0.45) / 0.4, 0, 1);
     const muscle = clamp((batter.power - 7) / 9, 0, 1);
     // An accumulator keeps it on the ground; a maverick backs himself to clear the rope, fielder out or not, above all against spin.
-    const trait = (batter.traits?.includes('accumulator') ? 0.35 : batter.traits?.includes('maverick') ? (spin ? 3 : 1.8) : 1) * (batter.traits?.includes('slogger') ? 2.5 : 1);
+    const trait = (batter.traits?.includes('accumulator') ? 0.35 : batter.traits?.includes('maverick') ? (spin ? 3 : 1.8) : 1) * (batter.traits?.includes('slogger') ? 2.5 : 1) * (keepsDown ? 0.25 : 1);
     const pGo = opts.loft * set * muscle * lerp(0.4, 1.6, own) * lerp(0.5, 1.4, level) * (charge ? 3 : 1) * (shot === 'push' ? 0.12 : 0.28) * (lostFocus ? 2.5 : 1) * trait;
     if (judge.next() < pGo) shot = 'bigHit';
   }
   const tpl = SHOTS[shot];
   // Pulling or hooking in the air: an attacking batter takes on the man in the deep rather than rolling the wrists.
   const pullUp = (shot === 'pull' || shot === 'hook') && !opts.shot && !opts.perfect
-    && judge.next() < 0.06 + 0.5 * clamp(level - 0.4, 0, 1) + 0.1 * clamp((batter.power - 10) / 8, 0, 1)
+    && judge.next() < (0.06 + 0.5 * clamp(level - 0.4, 0, 1) + 0.1 * clamp((batter.power - 10) / 8, 0, 1)) * (keepsDown ? 0.3 : 1)
     ? lerp(10, 24, judge.next()) : 0;
 
   const empty = (contact: ContactType, contactPoint: Vec3 | null = null): ShotResult => ({
@@ -1084,13 +1087,15 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   // the target (an angled face drags the ball along it), then timing rotates it.
   // Against slower bowling a push needs more bat to reach the gap: there's no pace to use.
   const workIt = (shot === 'push' || shot === 'backPush') ? lerp(1.7, 1, clamp((delivery.release.speedKph - 80) / 55, 0, 1)) : 1;
-  const batSpeed = (tpl.pushMs ?? maxBatSpeed(batter) * tpl.effort * workIt * (pullUp ? 1.15 : 1)) * (Math.abs(timingMs) > 25 ? 0.7 : 1);
+  // Rolling the wrists and playing it late keeps the ball down, for a little less power.
+  const rolled = keepsDown && tpl.family !== 'defence' && !['bigHit', 'loftedDrive', 'slog', 'ramp'].includes(shot) ? 3 : 0;
+  const batSpeed = (rolled ? 0.94 : 1) * (tpl.pushMs ?? maxBatSpeed(batter) * tpl.effort * workIt * (pullUp ? 1.15 : 1)) * (Math.abs(timingMs) > 25 ? 0.7 : 1);
   const PP = tpl.soft > 0 ? { ...P, batMass: P.batMass * (1 - 0.6 * tpl.soft), batCor: P.batCor * (1 - 0.45 * tpl.soft) } : P;
   // Blocks: the face goes square to the ball's path, angled down (or, for a fend, a little up).
   const back = shotAngles(scale(pred.v, -1), off);
   const aim = tpl.family === 'defence'
     ? { faceAzimuthDeg: back.azimuthDeg + 0.3 * tpl.azimuthDeg, faceTiltDeg: -back.launchDeg - 0.6 * tpl.launchDeg }
-    : aimFace(pred.v, actual.omega, batSpeed, targetAz, tpl.launchDeg + pullUp, off, PP);
+    : aimFace(pred.v, actual.omega, batSpeed, targetAz, tpl.launchDeg + pullUp - rolled, off, PP);
   const turn = targetAz < -60 ? -1 : 1; // leg-side shots open the other way when late
   const phi = aim.faceAzimuthDeg + turn * P.faceTurnDegPerMs * timingMs; // late = squarer on the off side
   const beta = aim.faceTiltDeg + clamp(P.faceTiltDegPerMs * timingMs, -9, 12); // late = face pointing down
