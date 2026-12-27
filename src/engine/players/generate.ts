@@ -78,6 +78,9 @@ const SPIN_KEYS = new Set<keyof TechnicalAttributes>(['spin', 'flight', 'legBrea
 const FIRST = ['Alex', 'Ben', 'Callum', 'Dev', 'Eli', 'Finn', 'Gus', 'Harry', 'Imran', 'Jack', 'Kieran', 'Liam', 'Matt', 'Nathan', 'Ollie', 'Pete', 'Raj', 'Sam', 'Tom', 'Will', 'Zak', 'Josh', 'Rory', 'Cam', 'Dan', 'Ed', 'Hamish', 'Kofi', 'Luke', 'Mo'];
 const LAST = ['Ashby', 'Barlow', 'Carrick', 'Dunmore', 'Ellwood', 'Fairley', 'Garside', 'Hollins', 'Iredale', 'Jessop', 'Kenward', 'Lister', 'Marsh', 'Northcott', 'Oakley', 'Penrose', 'Quayle', 'Radford', 'Sowerby', 'Thwaite', 'Underhill', 'Varley', 'Whitlock', 'Yeadon', 'Brightwell', 'Coverdale', 'Hartigan', 'Merriman', 'Pendle', 'Staveley'];
 
+/** Anyone generated as a keeper can keep: from here up they count as a Wicket-keeper. */
+const KEEPER_LEAST = 13;
+
 export interface GenerateOptions {
   /** Target Current Ability (1-200). */
   ca: number;
@@ -91,6 +94,8 @@ export interface GenerateOptions {
   age?: number;
   /** Where this player's cricket was learnt: tilts the shape, not the ability. */
   lean?: Lean;
+  /** For keepers: the least their Wicket-keeping can be. */
+  minKeeping?: number;
 }
 
 /** Attributes above this are harder to come by: a lean towards the position lifts them less. */
@@ -174,7 +179,7 @@ export function generatePlayer(archetype: Archetype, seed: number, opts: Generat
     const isKeeper = archetype === 'keeper';
     const fielding: FieldingAttributes = {
       catching: a('catching', 1, 2.5), throwing: a('throwing', 0, 2.8), agility: a('agility', 0, 2.8),
-      keeping: isKeeper ? a('keeping', 0, 1.5) : clamp(Math.round(3 + 0.25 * (a('agility', 0, 2.8) - 10) + n('keeping', 2)), 1, 11),
+      keeping: isKeeper ? Math.max(opts.minKeeping ?? KEEPER_LEAST, a('keeping', 0, 1.5)) : clamp(Math.round(3 + 0.25 * (a('agility', 0, 2.8) - 10) + n('keeping', 2)), 1, 11),
     };
     const heightM = Math.round((archetype === 'fast' ? 1.86 + rng.next() * 0.14 : 1.7 + rng.next() * 0.2) * 100) / 100;
     return { batHand, bowlArm, heightM, bowlStyle, batting, bowling, fielding, mental, physical };

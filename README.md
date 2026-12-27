@@ -272,7 +272,7 @@ Every player has Catching, Throwing accuracy, Agility and Wicket-keeping (1-20),
 
 ## Sheffield Shield season
 
-- Six states with fictional 21-man squads (`tournament/squads.ts`): 7 batters (two keepers), 7 bowlers, 7 all-rounders; CA mostly 80-140 (median about 115), stars and raw youngsters from 60 to 180; ages mostly 21-30. Names (`names.ts`) are about three quarters Anglo-Celtic, with subcontinental, Muslim and the odd Mediterranean name.
+- Six states with fictional 21-man squads (`tournament/squads.ts`): 7 batters (always two keepers: a first choice with Wicket-keeping 15 or more and CA 100 or more, and a backup who can be any standard), 7 bowlers, 7 all-rounders; CA mostly 80-140 (median about 115), stars and raw youngsters from 60 to 180; ages mostly 21-30. Names (`names.ts`) are about three quarters Anglo-Celtic, with subcontinental, Muslim and the odd Mediterranean name.
 - Grounds (`grounds.ts`): SCG, Junction Oval, the Gabba, Adelaide Oval, the WACA and Bellerive, each with its usual pitch and a monthly climate (average max temperature and 3 pm humidity, cloud, wind; Perth's afternoon sea breeze). Each match gets its own prepared pitch (greener early in the season) and weather for every session.
 - Two lengths (`Season.mode`), saved apart: the short season below, and the full-length one (see Full-length season).
 - Short season (`shield.ts`): single round robin over four days, then a five-day final at the top side's ground (a draw goes to them). Points: 6 win, 1 draw, 3 tie, plus first-innings bonus points over the first 100 overs (0.01 a run past 200, 0.1 a wicket). Quotient breaks ties.

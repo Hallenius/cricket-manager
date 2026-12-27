@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   simulateStumps, findStumpImpact, newSeason, table, recordResult, involves, setupFor, aiXI, startFixture, tossFor, playNextOver,
-  declare, chooseFollowOn, battingIndex, teamTotal, australianName, createRng, type FixtureResult, type MatchState,
+  declare, chooseFollowOn, battingIndex, teamTotal, australianName, createRng, ensureSecond, type FixtureResult, type MatchState,
 } from '../src/engine/index.ts';
 import { v3 } from '../src/engine/physics/vec3.ts';
 
@@ -35,6 +35,17 @@ describe('Sheffield Shield season', () => {
     const ages = s.squads.flatMap((q) => q.players.map((p) => p.age)).sort((a, b) => a - b);
     const ma = ages[ages.length >> 1];
     assert.ok(ma >= 21 && ma <= 30);
+  });
+  it('two keepers in every squad, one of them decent, and one in every second XI', () => {
+    for (let seed = 1; seed <= 12; seed++) for (const mode of ['short', 'full'] as const) {
+      const x = ensureSecond(newSeason(seed * 101, seed % 6, { mode }));
+      x.squads.forEach((q, t) => {
+        const keepers = q.players.filter((p) => p.fielding.keeping >= 13);
+        assert.ok(keepers.length >= 2, `${q.name}, seed ${seed}: ${keepers.length} keepers`);
+        assert.ok(keepers.some((p) => p.fielding.keeping >= 15 && p.ca >= 95), `${q.name}, seed ${seed}: no decent keeper`);
+        assert.ok(x.second!.sides[t].players.some((p) => p.fielding.keeping >= 13), `${q.name}, seed ${seed}: no second XI keeper`);
+      });
+    }
   });
   it('a round robin: 15 matches, everyone plays everyone once, once a round', () => {
     assert.equal(s.fixtures.length, 15);
