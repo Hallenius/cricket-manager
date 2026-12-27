@@ -493,8 +493,11 @@ export const renameOldPlans = (_key: string, value: unknown): unknown => (typeof
 /** Strategies that suit a bowler. */
 export const strategiesFor = (bowler: Bowler) => Object.values(BOWLING_STRATEGIES).filter((s) => s.styles.includes(bowlerStyle(bowler)));
 
+/** Over the wicket (bowling arm next to the stumps) or around it. */
+export type WicketSide = 'over' | 'around';
+
 /** Which side of the wicket a strategy wants for this batter. */
-export function wicketFor(s: BowlingStrategy, bowler: Bowler, batterHand: 'right' | 'left'): 'over' | 'around' {
+export function wicketFor(s: BowlingStrategy, bowler: Bowler, batterHand: 'right' | 'left'): WicketSide {
   if (s.around === 'always') return 'around';
   if (s.around === 'oppositeHand' && bowler.arm !== batterHand) return 'around';
   return 'over';
