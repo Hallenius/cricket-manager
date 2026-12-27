@@ -16,7 +16,7 @@ import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORD
   declare, chooseFollowOn, target as chaseTarget, battingLead, oversLeft, battingIndex, teamTotal, OVERS_PER_DAY, describeWeather,
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
   generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
-  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
+  strategiesFor, asBowler, battingRating, bowlingRating, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type Milestone, MILESTONE_LABELS, type PitchReport, pitchReport, ballReport, type BallRecord, type BattingApproach, type BattingPlan, BATTING_PLAN_LABELS, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3, type FieldChoice, type FielderSpot, resolveField, bowlerStyle, BOWLING_STRATEGIES,
   plannedBowler, planFor, withPrePlans, describePlan, ATTACK_LABELS, isTailEnder,
@@ -398,25 +398,30 @@ function editField(key: string, title: string) {
   }, match.rope);
 }
 
+/** The rating that matters for the job, for lists where you pick someone to bat or bowl. */
+const battingText = (p: Player) => `batting ${battingRating(p).toFixed(1)}/20`;
+const bowlingText = (p: Player) => `bowling ${bowlingRating(p).toFixed(1)}/20`;
+
 /** Batters still to come: move them up or down, send one in next, line up a nightwatchman. */
 function orderPanel(s: MatchState) {
   const toCome = s.innings.toCome;
   if (batOrders.nightwatch && !toCome.some((b) => b.name === batOrders.nightwatch)) batOrders.nightwatch = undefined;
   const bi = battingIndex(s);
   const players = s.teams[bi].players;
-  const info = (name: string) => { const p = players.find((q) => q.name === name); return p ? `${p.role.label}, CA ${p.ca}` : ''; };
+  const info = (name: string) => { const p = players.find((q) => q.name === name); return p ? `${p.role.label}, ${battingText(p)}` : ''; };
+  const batting = (name: string) => { const p = players.find((q) => q.name === name); return p ? `, ${battingText(p)}` : ''; };
   const rows = toCome.map((b, i) => `<div class="order-row"><span>${i + 1}. ${who(bi, b.name)}<span class="role" style="display:block;color:var(--mute);font-size:12px">${esc(info(b.name))}</span></span>
     <span class="mv"><button data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(b.name)} up">↑</button><button data-down="${i}" ${i === toCome.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(b.name)} down">↓</button>${i ? `<button data-nextin="${esc(b.name)}">Next in</button>` : ''}</span></div>`).join('');
   const two = s.format.inningsPerSide === 2;
   const suggest = two ? nightwatchCandidate(s) : undefined;
   const late = oversToStumps(s) <= 8;
-  const nw = two ? `<div class="sel"><label for="oNight">Nightwatchman</label><select id="oNight">${opts([['', 'None'], ...toCome.map((b) => [b.name, `${b.name}${b.name === suggest ? ' (suggested)' : ''}`] as [string, string])], batOrders.nightwatch ?? '')}</select></div>
+  const nw = two ? `<div class="sel"><label for="oNight">Nightwatchman</label><select id="oNight">${opts([['', 'None'], ...toCome.map((b) => [b.name, `${b.name}${batting(b.name)}${b.name === suggest ? ' (suggested)' : ''}`] as [string, string])], batOrders.nightwatch ?? '')}</select></div>
     <p class="note">${batOrders.nightwatch ? `${esc(batOrders.nightwatch)} goes in if a wicket falls in the last 8 overs of a day.` : late ? `Stumps is close. ${suggest ? `${esc(suggest)} would be the natural nightwatchman.` : ''}` : 'Goes in if a wicket falls in the last 8 overs of a day.'}</p>` : '';
   return `<p class="cap">Still to bat</p>${rows}${nw}`;
 }
-/** "Name: RA fast medium, CA 132, 85% energy" for the bowler lists. */
+/** "Name: RA fast medium, bowling 14.2/20, 85% energy" for the bowler lists. */
 function bowlerOption(s: MatchState, q: Player) {
-  return `${q.name}: ${handLabel(q).split('\u00b7 ')[1]}, CA ${q.ca}, ${Math.round((s.condition[q.id]?.energy ?? 1) * 100)}% energy${q.id === s.endBowlerId ? ' (bowled last from this end)' : ''}`;
+  return `${q.name}: ${handLabel(q).split('\u00b7 ')[1]}, ${bowlingText(q)}, ${Math.round((s.condition[q.id]?.energy ?? 1) * 100)}% energy${q.id === s.endBowlerId ? ' (bowled last from this end)' : ''}`;
 }
 /** Bowlers who may bowl the next over (not the one who just bowled). */
 function eligibleBowlers(s: MatchState) {
@@ -1043,7 +1048,7 @@ function renderPreview() {
   const why = pending ? '' : ordered ? (bowlOrders.next === 'captain' && bowlOrders.pick ? (pickId === s.endBowlerId ? 'Your pick: same bowler from this end.' : 'Your pick: the captain\u2019s suggestion.') : 'Your choice.') : planned ? `Your pre-match plan: ${ATTACK_LABELS[planned.attack].toLowerCase()} at ${planned.batter}.` : 'Captain\u2019s choice.';
   const weBowl = teamIndex(s, side) === managed;
   const fact = (label: string, value: string) => `<div><span>${label}</span><b>${value}</b></div>`;
-  const picker = weBowl ? `<div class="pickbowler">${pending ? '' : `<div class="sel"><label for="pvBowler">Bowler for this over</label><select id="pvBowler">${opts([...(bowlOrders.pick ? [] : [['captain', `Captain\u2019s choice${ordered ? '' : ` (${p.name})`}`] as [string, string]]), ...eligibleBowlers(s).map((q) => [q.id, bowlerOption(s, q)] as [string, string])], bowlOrders.pick || ordered ? p.id : 'captain')}</select></div>`}${whoPicks()}</div>` : '';
+  const picker = weBowl ? `<div class="pickbowler">${pending ? '' : `<div class="sel"><label for="pvBowler">Bowler for this over</label><select id="pvBowler">${opts([...(bowlOrders.pick ? [] : [['captain', `Captain\u2019s choice${ordered ? '' : ` (${p.name}, ${bowlingText(p)})`}`] as [string, string]]), ...eligibleBowlers(s).map((q) => [q.id, bowlerOption(s, q)] as [string, string])], bowlOrders.pick || ordered ? p.id : 'captain')}</select></div>`}${whoPicks()}</div>` : '';
   const whoCard = `<div class="bowlstrip"><div class="who"><b>${who(1 - battingIndex(s), p.name)}</b><span>${esc(p.role.bowling || p.role.label)}, ${p.bowlArm}-arm ${esc(BOWLER_STYLE_LABELS[p.bowlStyle].toLowerCase())}. ${esc(why)}</span></div>
     <div class="facts">${keys.map((k) => fact(ATTR_NAMES[k], String(t[k]))).join('')}${fact('Energy', `${energy}%`)}${fact('Confidence', `<span title="Confidence ${conf}%">${conf >= 65 ? 'On a roll' : conf <= 35 ? 'Struggling' : 'Steady'}</span>`)}${fact(pending ? 'Before this over' : 'Figures', f ? `${oversStr(f.balls)}-${f.maidens}-${f.runs}-${f.wickets}` : 'Yet to bowl')}</div>${picker}</div>`;
   const step = (n: number, title: string, rank: string, body: string) => `<section class="step s${n}"><h3><i class="num">${n}</i><span>${title}</span><small>${rank}</small></h3>${body}</section>`;
