@@ -703,7 +703,9 @@ export class Replay3D implements ReplayView {
     this.ballMesh.position.copy(ballNow);
     const distCam = ballNow.distanceTo(s.pos);
     const pxPerM = h / (2 * distCam * Math.tan((s.fov * Math.PI) / 360));
-    const scale = Math.max(1, 5 / (0.072 * pxPerM));
+    // The minimum follows the view's height, so on a phone the ball isn't oversized, but can still be followed.
+    const minPx = Math.max(3, Math.min(5, h * 0.01));
+    const scale = Math.max(1, minPx / (0.072 * pxPerM));
     this.ballMesh.scale.setScalar(scale);
     this.ballMesh.rotation.set(t * 31, t * 17, 0);
     this.ballBlob.position.set(ballNow.x, ballNow.y, 0.018);
