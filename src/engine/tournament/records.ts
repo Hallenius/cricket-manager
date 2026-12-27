@@ -139,8 +139,8 @@ export function allOut(r: FixtureResult, i: number): boolean {
 
 export interface Stand { wicket: number; runs: number; names: [string, string]; unbroken: boolean }
 interface Fall { runs: number; name: string }
-/** "123-4 (A Batter, 45.2)", one for each wicket. */
-export const fallsOf = (inn: InningsSummary): Fall[] => inn.fallOfWickets.map((t) => {
+/** "123-4 (A Batter, 45.2)", one for each wicket. A card without them has no stands, but mustn't stop the next season. */
+export const fallsOf = (inn: InningsSummary): Fall[] => (inn.fallOfWickets ?? []).map((t) => {
   const m = /^(\d+)-\d+ \((.*), [^,]*\)$/.exec(t);
   return { runs: Number(m?.[1] ?? NaN), name: m?.[2] ?? '' };
 });
