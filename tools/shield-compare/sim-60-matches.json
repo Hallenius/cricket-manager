@@ -1,0 +1,62 @@
+{
+ "matches": 60,
+ "drawPct": 20,
+ "runsPerWkt": 29.35,
+ "runRate": 3.08,
+ "wktsPerMatch": 31.68,
+ "runsPerMatch": 929.83,
+ "oversPerMatch": 301.45,
+ "batAll": {
+  "avg": 28.68,
+  "sr": 49.4
+ },
+ "batTop6": {
+  "avg": 36.32,
+  "sr": 52.86
+ },
+ "batTail": {
+  "avg": 14.48,
+  "sr": 39.57
+ },
+ "hundredsPerMatch": 1.9,
+ "fiftiesPerMatch": 3.9,
+ "ducksPerMatch": 5.38,
+ "foursPerMatch": 148.2,
+ "sixesPerMatch": 1.3,
+ "widesPerMatch": 0.5,
+ "nbPerMatch": 20.78,
+ "extrasPct": 2.29,
+ "perBall": {
+  "dot": 77.04,
+  "one": 13.43,
+  "two": 1.19,
+  "three": 0.37,
+  "four": 8.15,
+  "six": 0.07
+ },
+ "boundaryRunPct": 64.59,
+ "ballsPerFour": 12.27,
+ "ballsPerSix": 1398.65,
+ "bowling": {
+  "pace": {
+   "avg": 37.3,
+   "econ": 3.39,
+   "sr": 65.97,
+   "oversShare": 65.55
+  },
+  "spin": {
+   "avg": 20.23,
+   "econ": 2.45,
+   "sr": 49.51,
+   "oversShare": 34.45
+  }
+ },
+ "inningsTotals": {
+  "median": 252,
+  "p10": 119,
+  "p90": 455
+ },
+ "firstInnsMedian": 291,
+ "innsOver400PerMatch": 0.55,
+ "innsUnder150PerMatch": 0.67
+}

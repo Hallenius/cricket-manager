@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match centre</title>
+<meta name="claude:search" content="A Test cricket match centre for a Football Manager style cricket game: two generated five-player sides with attribute-based roles and current ability, ball-by-ball commentary, scorecards, a ground view with the field and shot paths, manager orders for batting approach, target run rate and bowling plans, and controls to bowl ball by ball, watch an over or simulate several overs to the end of a session.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f2a1c;--panel:#224833;--raise:#2e543f;--line:#457358;--ink:#f3f1e8;--mute:#c3d0c6;--straw:#d9c38a;--ball:#d4202c;--accent:#ffd34d}
+:root[data-theme=light]{color-scheme:light;--bg:#efebdd;--panel:#ffffff;--raise:#f8f6ee;--line:#cdc6ae;--ink:#14261b;--mute:#55665a;--straw:#c9ad68;--ball:#c01822;--accent:#a3540a}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#efebdd;--panel:#ffffff;--raise:#f8f6ee;--line:#cdc6ae;--ink:#14261b;--mute:#55665a;--straw:#c9ad68;--ball:#c01822;--accent:#a3540a}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;padding:18px max(3vw,16px) 6px}
+h1{font:700 clamp(32px,4.4vw,48px)/1.05 "Barlow Condensed",sans-serif;margin:0}
+header p{margin:0;color:var(--mute);font-size:15px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;padding:10px max(3vw,16px) 28px;max-width:1500px;margin:0 auto}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{display:grid;gap:12px;align-content:start}
+canvas{display:block;width:100%;border-radius:10px;background:#0f261a}
+#tv{aspect-ratio:16/9}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:640px){.duo{grid-template-columns:minmax(0,1fr)}}
+.duo canvas{aspect-ratio:2/1}
+#field{aspect-ratio:2/1;touch-action:none}
+.cap{font:600 15px "Barlow Condensed",sans-serif;color:var(--mute);margin:0 0 4px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:600 16px Barlow,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button.go{background:var(--ball);border-color:var(--ball);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+aside{display:grid;gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.big div b{display:block;font:700 30px/1.05 "Barlow Condensed",sans-serif}
+.big div span{font-size:13px;color:var(--mute)}
+dl{display:grid;grid-template-columns:auto auto;gap:2px 12px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+h2{font:700 20px "Barlow Condensed",sans-serif;margin:0 0 6px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 14px}
+summary{font:700 19px/44px "Barlow Condensed",sans-serif;cursor:pointer}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) 4.5em;gap:0 8px;align-items:center;margin-bottom:8px}
+.ctl label{font-size:14px;color:var(--mute);grid-column:1/3}
+.ctl output{text-align:right;font-variant-numeric:tabular-nums;font-size:15px}
+input[type=range]{width:100%;height:32px;accent-color:var(--ball)}
+.sel{display:grid;gap:4px;margin-bottom:10px}.sel label{font-size:14px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 12px}
+.flag{color:var(--accent);font-weight:600}
+.spell{display:grid;grid-template-columns:auto minmax(0,1.4fr) repeat(3,auto);gap:4px 10px;font-size:14px;font-variant-numeric:tabular-nums}
+.spell span:nth-child(-n+5){color:var(--mute);font-size:13px}
+.spell span{position:relative}.spell i{position:absolute;inset:2px auto 2px 0;background:var(--ball);opacity:.25;border-radius:3px}
+.score b{font:700 34px/1 "Barlow Condensed",sans-serif;display:block}.score span{display:block;font-size:14px;color:var(--mute)}
+.dots{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.dots span{min-width:34px;height:34px;border-radius:17px;display:grid;place-items:center;border:1px solid var(--line);font:700 16px "Barlow Condensed",sans-serif}
+.dots .w{background:var(--ball);border-color:var(--ball);color:#fff}.dots .b{background:var(--accent);border-color:var(--accent);color:#14261b}.dots .x{color:var(--accent)}
+.sc{width:100%;border-collapse:collapse;font-size:14px}.sc td,.sc th{padding:3px 4px;border-bottom:1px solid var(--line);text-align:left}.sc .r{text-align:right}.sc .tot td{font-weight:600}
+.olog{list-style:none;margin:0;padding:0;font-size:14px;display:grid;gap:2px;max-height:220px;overflow:auto}.olog span{color:var(--mute)}
+.simn{display:inline-flex;align-items:center;gap:6px}.simn input{width:64px;min-height:44px}
+.balls{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.balls button{width:100%;text-align:left;font:400 14px/1.4 Barlow,sans-serif;min-height:44px;padding:6px 10px;height:auto}
+.balls button.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.balls button.w{color:var(--ink);background:color-mix(in srgb,var(--ball) 22%,var(--panel))}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+main.mc{grid-template-columns:minmax(0,1fr) 340px}
+@media(max-width:980px){main.mc{grid-template-columns:minmax(0,1fr)}}
+.board{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px 18px;align-items:start}
+@media(max-width:640px){.board{grid-template-columns:minmax(0,1fr)}}
+.board .tot{font:700 clamp(34px,5vw,46px)/1 "Barlow Condensed",sans-serif}
+.board .tot small{font-size:.5em;color:var(--mute);font-weight:600}
+.board .sub{color:var(--mute);font-size:14px}
+.crease{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:15px;font-variant-numeric:tabular-nums}
+.crease .on::before{content:"\25B8 ";color:var(--accent)}
+.result{font:700 22px "Barlow Condensed",sans-serif;color:var(--accent);margin-top:6px}
+.comm{list-style:none;margin:0;padding:0;display:grid;gap:0;max-height:460px;overflow:auto;font-size:15px}
+.comm li{display:grid;grid-template-columns:3.2em 2.2em minmax(0,1fr);gap:8px;padding:6px 2px;border-bottom:1px solid var(--line)}
+.comm li .lb{color:var(--mute);font-variant-numeric:tabular-nums}
+.comm li .rn{font:700 17px/1.2 "Barlow Condensed",sans-serif;text-align:center;border-radius:6px}
+.comm li.w .rn{background:var(--ball);color:#fff}.comm li.b4 .rn{background:var(--accent);color:#14261b}
+.comm li.eo{display:block;background:rgba(255,255,255,.04);font-weight:600;font-size:14px;color:var(--mute);padding:6px 8px}
+.comm li.inn{display:block;font:700 18px "Barlow Condensed",sans-serif;color:var(--accent);padding:8px 2px}
+.comm li.new{animation:fl 1.2s ease-out}
+@keyframes fl{from{background:rgba(255,211,77,.25)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.comm li.new{animation:none}}
+#ground{aspect-ratio:1/1;max-height:520px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.sheet{width:100%;border-collapse:collapse;font-size:14px}
+.sheet td,.sheet th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.sheet th{color:var(--mute);font-weight:500;font-size:13px}
+.sheet .r{text-align:right;font-variant-numeric:tabular-nums}
+.sheet button.pl{all:unset;cursor:pointer;font-weight:600;color:var(--ink)}
+.sheet button.pl:focus-visible{outline:3px solid var(--accent)}
+.sheet .role{display:block;color:var(--mute);font-size:13px}
+.capt{display:inline-block;font:700 12px Barlow,sans-serif;border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:0 4px;margin-left:4px}
+.attrs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 18px;padding:6px 0 10px}
+.attrs h3{font:700 15px "Barlow Condensed",sans-serif;margin:4px 0 2px;color:var(--mute)}
+.attrs div{display:flex;justify-content:space-between;font-size:14px}
+.a1{color:var(--mute)}.a2{color:var(--ink)}.a3{color:#7fd69a;font-weight:600}.a4{color:var(--accent);font-weight:700}
+:root[data-theme=light] .a3{color:#1d7a3e}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) .a3{color:#1d7a3e}}
+.energy{display:inline-block;width:44px;height:6px;border-radius:3px;background:var(--line);vertical-align:middle;position:relative;overflow:hidden}
+.energy i{position:absolute;inset:0 auto 0 0;background:var(--accent)}
+.busy{font-size:14px;color:var(--mute);min-height:1.5em}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tabs button[aria-pressed=true]{background:var(--ball);border-color:var(--ball);color:#fff}
+input[type=number]{min-height:44px;font:600 16px Barlow,sans-serif;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px}
+.pv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 16px}@media(max-width:640px){.pv{grid-template-columns:minmax(0,1fr)}}
+.pv .who b{font:700 22px 'Barlow Condensed',sans-serif}.pv .who span{display:block;color:var(--mute);font-size:14px}
+.order-row{display:grid;grid-template-columns:minmax(0,1fr) 9.5em;gap:6px;align-items:center;margin-bottom:6px;font-size:14px}
+.order-row select{min-height:40px;font-size:14px;padding:0 6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Match centre</h1>
+  <p id="subtitle">Five-a-side Test: generated players, one innings each.</p>
+</header>
+<main class="mc">
+  <section class="stage">
+    <div class="card" aria-live="polite">
+      <div class="board">
+        <div>
+          <div class="tot" id="tot"></div>
+          <div class="sub" id="totSub"></div>
+          <div class="result" id="result"></div>
+        </div>
+        <div>
+          <div class="crease" id="crease"></div>
+        </div>
+      </div>
+      <div class="dots" id="overDots" aria-label="This over"></div>
+      <dl id="clock"></dl>
+    </div>
+    <div class="card" id="preview" aria-live="polite"></div>
+    <div class="bar">
+      <button id="bBall">Next ball</button>
+      <button id="bWatch">Watch next over</button>
+      <button id="bOver" class="go">Simulate next over</button>
+      <button id="b5">Simulate 5 overs</button>
+      <button id="bW">Simulate to next wicket</button>
+      <span class="simn"><button id="bN">Simulate</button><input id="nOvers" type="number" min="1" max="90" value="10" aria-label="Overs to simulate"> overs</span>
+    </div>
+    <div class="busy" id="busy"></div>
+    <div class="two">
+      <div class="card"><h2>Commentary</h2><ul class="comm" id="comm"></ul></div>
+      <div><p class="cap">The ground: last ball, field and wagon wheel</p><canvas id="ground"></canvas></div>
+    </div>
+    <div class="card"><h2>Scorecards</h2><div class="tabs" id="scTabs"></div><div id="scorecard"></div></div>
+    <div class="two" id="sheets"></div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>New match</h2>
+      <div class="sel"><label for="pitch">Pitch</label><select id="pitch"></select></div>
+      <div class="sel"><label for="manage">You manage</label><select id="manage"></select></div>
+      <div class="sel"><label for="seed">Squad seed</label><input id="seed" type="number" value="1"></div>
+      <div class="bar"><button id="bNew">New match, same seed</button><button id="bRand">New squads</button></div>
+      <p class="note">Players are generated at a current ability (CA) of 100 to 140 out of 200. The game reads each player's attributes to name their role.</p>
+    </div>
+    <div class="card" id="batOrders"></div>
+    <div class="card" id="bowlOrders"></div>
+  </aside>
+</main>
+<script>/*__ENGINE__*/</script>
+</body>
+</html>

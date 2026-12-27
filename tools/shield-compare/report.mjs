@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs';
+const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map(JSON.parse);
+const N = rows.length, q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+const C = {}; for (const r of rows) for (const [k, v] of Object.entries(r.c)) C[k] = (C[k] ?? 0) + v;
+const inns = rows.flatMap((r) => r.inns);
+const runs = inns.reduce((a, i) => a + i.runs, 0), wk = inns.reduce((a, i) => a + i.wickets, 0), balls = inns.reduce((a, i) => a + i.balls, 0);
+const out = {};
+out.matches = N; out.drawPct = 100 * rows.filter((r) => r.draw).length / N;
+out.runsPerWkt = runs / wk; out.runRate = 6 * runs / balls; out.wktsPerMatch = wk / N; out.runsPerMatch = runs / N; out.oversPerMatch = balls / 6 / N;
+const cards = inns.flatMap((i) => i.cards.filter((c) => c.batted));
+const agg = (cs) => { const r = cs.reduce((a, c) => a + c.runs, 0), b = cs.reduce((a, c) => a + c.balls, 0), o = cs.filter((c) => c.out).length; return { avg: r / o, sr: 100 * r / b }; };
+out.batAll = agg(cards); out.batTop6 = agg(cards.filter((c) => c.pos < 6)); out.batTail = agg(cards.filter((c) => c.pos >= 7));
+out.hundredsPerMatch = cards.filter((c) => c.runs >= 100).length / N; out.fiftiesPerMatch = cards.filter((c) => c.runs >= 50 && c.runs < 100).length / N;
+out.ducksPerMatch = cards.filter((c) => c.runs === 0 && c.out).length / N;
+out.foursPerMatch = C.r4 / N; out.sixesPerMatch = C.r6 / N; out.widesPerMatch = C.wides / N; out.nbPerMatch = C.nb / N; out.extrasPct = 100 * C.extras / runs;
+C.r4??=0;C.r6??=0;C.r1??=0;C.r2??=0;C.r3??=0;
+out.perBall = { dot: 100 * C.dots / C.legal, one: 100 * C.r1 / C.legal, two: 100 * C.r2 / C.legal, three: 100 * C.r3 / C.legal, four: 100 * C.r4 / C.legal, six: 100 * C.r6 / C.legal };
+out.boundaryRunPct = 100 * (4 * C.r4 + 6 * C.r6) / runs; out.ballsPerFour = C.legal / C.r4; out.ballsPerSix = C.legal / C.r6;
+const B = {}; for (const r of rows) for (const [k, v] of Object.entries(r.bowl)) { const e = (B[k] ??= { b: 0, r: 0, w: 0 }); e.b += v.b; e.r += v.r; e.w += v.w; }
+out.bowling = Object.fromEntries(Object.entries(B).map(([k, e]) => [k, { avg: e.r / e.w, econ: 6 * e.r / e.b, sr: e.b / e.w, oversShare: 0 }]));
+const tb = Object.values(B).reduce((a, e) => a + e.b, 0); for (const k in B) out.bowling[k].oversShare = 100 * B[k].b / tb;
+const comp = inns.filter((i) => i.wickets === 10 || i.declared).map((i) => i.runs);
+out.inningsTotals = { median: q(comp, .5), p10: q(comp, .1), p90: q(comp, .9) };
+out.firstInnsMedian = q(rows.map((r) => r.inns[0]?.runs ?? 0), .5);
+out.innsOver400PerMatch = inns.filter((i) => i.runs >= 400).length / N; out.innsUnder150PerMatch = comp.filter((x) => x < 150).length / N;
+console.log(JSON.stringify(out, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v, 1));

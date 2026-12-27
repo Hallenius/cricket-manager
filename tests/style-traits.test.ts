@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  DEFAULT_WEATHER, PITCH_PRESETS, SAMPLE_BATTERS, SAMPLE_BOWLERS, TRAITS, asBatter, asBowler, ballAfterOvers, batterMood, bowl, chooseShot, clashes, createPitch, createRng,
+  newSeason, planDelivery, playShot, pushesFieldBack, startStyle, styleTraitChances, targetBoost, teachTrait, teachableTraits, withDevelopment,
+  type MatchConditions, type MockBatter, type Perceived, type StyleTraitId,
+} from '../src/engine/index.ts';
+
+const STYLE: StyleTraitId[] = ['targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump'];
+const cond: MatchConditions = { pitch: createPitch(PITCH_PRESETS['Balanced (day 1)']), weather: DEFAULT_WEATHER, ball: ballAfterOvers(30) };
+const base: MockBatter = { ...SAMPLE_BATTERS[0], traits: [] };
+const all = [11, 12].flatMap((s) => newSeason(s, 0).squads.flatMap((q) => q.players));
+
+describe('batting-style traits', () => {
+  it('targeting one kind of bowling only shows against that kind', () => {
+    assert.ok(targetBoost({ traits: ['targetsSpin'] }, true, true) > 0.1);
+    assert.equal(targetBoost({ traits: ['targetsSpin'] }, false, true), 0);
+    assert.ok(targetBoost({ traits: ['targetsPace'] }, false, true) > 0.1);
+    assert.equal(targetBoost({ traits: ['targetsPace'] }, true, true), 0);
+  });
+
+  it('a slow starter is watchful early and a fast starter quick, and both wear off', () => {
+    const slow = startStyle(['slowStarter'], 5), fast = startStyle(['fastStarter'], 5);
+    assert.ok(slow.level < -0.15 && slow.eyeBalls < 5 && slow.guard > 0.8);
+    assert.ok(fast.level > 0.15);
+    assert.ok(Math.abs(startStyle(['slowStarter'], 80).level) < 1e-9 && startStyle(['fastStarter'], 80).level === 0);
+    const mood = (t: string[]) => batterMood({ ...base, traits: t }, { card: { [base.name]: { runs: 5, balls: 10 } } }).mindset;
+    const order = ['Cautious', 'Balanced', 'Positive'];
+    assert.ok(order.indexOf(mood(['slowStarter'])) < order.indexOf(mood(['fastStarter'])), 'the mood on the scoreboard agrees');
+  });
+
+  it('a fast starter who gets away pushes the field back', () => {
+    assert.ok(pushesFieldBack({ traits: ['fastStarter'] }, 30, 30) > 1.2);
+    assert.equal(pushesFieldBack({ traits: ['fastStarter'] }, 5, 30), 0);
+    assert.equal(pushesFieldBack({ traits: [] }, 30, 30), 0);
+  });
+
+  it('a batter who likes bat on ball leaves less in the channel', () => {
+    const channel: Perceived = { lengthM: 6.8, fullToss: false, lineOffCrease: 0.3, zCrease: 0.75, lineOffStumps: 0.3, zStumps: 0.6, speedKph: 135 };
+    const left = (t: string[]) => { const rng = createRng(3); let n = 0; for (let i = 0; i < 4000; i++) if (chooseShot(channel, { ...base, traits: t }, 'balanced', rng, 0.5) === 'leave') n++; return n / 4000; };
+    assert.ok(left(['batOnBall']) < left([]) - 0.05, `${left(['batOnBall'])} v ${left([])}`);
+  });
+
+  it('an off-stump guard puts the pads in the way of the straight ball, worst with slow reflexes', () => {
+    const pads = (t: string[], a: number) => {
+      const b: MockBatter = { ...base, traits: t, technique: a, skill: a, mental: { ...base.mental, anticipation: a } as MockBatter['mental'] };
+      let hit = 0;
+      for (let i = 0; i < 1500; i++) {
+        const d = bowl(SAMPLE_BOWLERS[3], { type: 'stock', batter: 'right', wicket: 'over', lengthM: 5 + (i % 5) * 0.4, lineOffM: -0.05 }, cond, 100 + i).result;
+        const r = playShot(d, b, cond, 500 + i, { intent: 'balanced' });
+        if (r.contact === 'missed' && d.atStumps?.hitting) hit++;
+      }
+      return hit;
+    };
+    assert.ok(pads(['offStump'], 5) > 1.2 * pads([], 5), 'misses more straight balls with slow reflexes');
+    assert.ok(pads(['offStump'], 17) - pads([], 17) < pads(['offStump'], 5) - pads([], 5));
+  });
+});
+
+describe('Metronome', () => {
+  it('a bowler lands it on the spot more often', () => {
+    const spread = (t: string[]) => { let e = 0; for (let i = 0; i < 3000; i++) { const x = planDelivery({ ...SAMPLE_BOWLERS[1], traits: t }, { type: 'stock', batter: 'right', wicket: 'over', lengthM: 6.5, lineOffM: 0.15 }, i).executed.lengthM - 6.5; e += x * x; } return Math.sqrt(e / 3000); };
+    assert.ok(spread(['metronome']) < 0.88 * spread([]));
+  });
+  it('is about bowling for a bowler and batting for a batter', () => {
+    const give = (kind: string) => { const p = all.find((q) => q.role.kind === kind)!; return { ...p, dev: { ...p.dev!, traits: ['metronome' as const] } }; };
+    assert.ok(!asBatter(give('bowler')).traits!.includes('metronome') && asBowler(give('bowler')).traits!.includes('metronome'));
+    assert.ok(asBatter(give('batter')).traits!.includes('metronome') && !asBowler(give('batter')).traits!.includes('metronome'));
+  });
+});
+
+describe('who gets the style traits', () => {
+  it('each turns up now and then, never with one that contradicts it', () => {
+    for (const t of STYLE) {
+      const share = all.filter((p) => p.dev!.traits.includes(t)).length / all.length;
+      assert.ok(share > 0.01 && share < 0.2, `${t} ${share}`);
+    }
+    for (const p of all) for (const t of p.dev!.traits) assert.ok(!clashes(p, t), `${p.name}: ${p.dev!.traits}`);
+  });
+  it('bat on ball goes to the aggressive, Metronome to accurate and consistent bowlers', () => {
+    const p = all.find((q) => q.role.kind === 'batter')!, b = all.find((q) => q.role.kind === 'bowler')!;
+    const temper = (aggression: number) => styleTraitChances({ ...p, mental: { ...p.mental, aggression } }).batOnBall;
+    assert.ok(temper(17) > 2 * temper(8));
+    const acc = (control: number, consistency: number) => styleTraitChances({ ...b, bowling: { ...b.bowling, control } }, consistency).metronome;
+    assert.ok(acc(17, 17) > 3 * acc(10, 10));
+  });
+  it('born ones can\'t be taught, nor ones that clash', () => {
+    const p = all.find((q) => q.role.kind === 'batter')!;
+    const clean = { ...p, dev: { ...p.dev!, traits: ['targetsPace' as const], learning: undefined, taughtSeason: undefined } };
+    assert.ok(TRAITS.slowStarter.born && TRAITS.fastStarter.born && TRAITS.batOnBall.born && TRAITS.offStump.born);
+    assert.ok(teachableTraits(clean).includes('metronome') && !teachableTraits(clean).includes('targetsSpin') && !teachableTraits(clean).includes('maverick'));
+    assert.equal(teachTrait(clean, 'targetsSpin', 1), clean);
+    assert.ok(teachTrait(clean, 'metronome', 1).dev!.learning);
+  });
+  it('older saves roll them once on load', () => {
+    const p = all.find((q) => q.dev!.traits.includes('fastStarter'))!;
+    const old = { ...p, dev: { ...p.dev!, traits: p.dev!.traits.filter((t) => !(STYLE as string[]).includes(t)), styleRolled: undefined } };
+    const loaded = withDevelopment(old);
+    assert.deepEqual([...loaded.dev!.traits].sort(), [...p.dev!.traits].sort());
+    assert.equal(withDevelopment(loaded), loaded);
+  });
+});

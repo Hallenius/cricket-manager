@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+# Built by `npm run build`; the Pages workflow builds its own copy
+dist/
+_site/
+# Large progress images, not used by the game
+screenshots/

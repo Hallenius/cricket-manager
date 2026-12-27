@@ -1,0 +1,28 @@
+{
+  "name": "cricket-manager",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p .",
+    "build": "node tools/build-visualiser.mjs",
+    "demo": "node tools/demo.ts",
+    "lab": "npm run build && open dist/delivery-lab.html",
+    "calibrate": "sh -c 'for i in 0 1 2 3; do node tools/calibrate.ts $((1+i*6)) 6 & done; wait' | node tools/calibrate-report.ts",
+    "calibrate:fc": "sh -c 'for i in 0 1 2 3; do node tools/calibrate-fc.ts $((1+i*7)) 3 & done; wait' | node tools/calibrate-fc-report.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.170.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "type": "module",
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}
