@@ -16,12 +16,13 @@ import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORD
   declare, chooseFollowOn, target as chaseTarget, battingLead, oversLeft, battingIndex, teamTotal, OVERS_PER_DAY, describeWeather,
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
   generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
-  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type WicketSide, wicketFor, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
+  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type Milestone, MILESTONE_LABELS, type PitchReport, pitchReport, ballReport, type BallRecord, type BattingApproach, type BattingPlan, BATTING_PLAN_LABELS, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3, type FieldChoice, type FielderSpot, resolveField, bowlerStyle, BOWLING_STRATEGIES,
   plannedBowler, planFor, withPrePlans, describePlan, ATTACK_LABELS, isTailEnder,
   aiTempo, partTimer, SHOUTS, SHOUT_OVERS, type ShoutId, liveShout, shoutsHeard, sendShout, shoutChance, shoutEffect, shoutFits, respectWord, NEW_COACH_RESPECT,
   type StandGoal, type GoalResult, type CoachNote, goalOptions, setGoal, goalProgress, standAfter, batterMood, viewAfter, declareOutlook,
+  type WicketSide, wicketFor,
   displayName, TRAITS, type TraitId, type Rope, ROUND_ROPE, ropeAt, fitField,
 } from '../src/engine/index.ts';
 
