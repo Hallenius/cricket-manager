@@ -4,7 +4,7 @@ import { liftAt } from '../players/positions.ts';
 import { type Bowler, type PlannedDelivery, bowlerStyle, isSpin, deliveryLabel, deliverySkill, planDelivery, stockTurnRps } from '../bowling/bowler.ts';
 import { type MentalAttributes, dotPressure, effectiveMental, mentalOf, mu, updateRattled, updateBowlerConfidence, bowlerConfidenceAfterOver, brokenSetUpKnock } from '../players/mental.ts';
 import { type PlayerCondition, DEFAULT_PHYSICAL, drainForDelivery, heatDrainFactor, recover } from '../bowling/stamina.ts';
-import { type AiChoice, type BallMemory, type BowlingStrategy, type FieldChoice, type FielderSpot, BOWLING_STRATEGIES, chooseBall, setupTrapIndex, resolveField, withTargetArea, type TargetArea } from '../bowling/strategies.ts';
+import { type AiChoice, type BallMemory, type BowlingStrategy, type FieldChoice, type FielderSpot, BOWLING_STRATEGIES, chooseBall, setupTrapIndex, resolveField, withTargetArea, type TargetArea, type WicketSide } from '../bowling/strategies.ts';
 import { DEFAULT_WEAR, ballAfterOvers, type BallBrand } from '../physics/ball.ts';
 import { BALL, BATTER_STUMPS_X, PITCH } from '../physics/constants.ts';
 import { type DeliveryResult, type MatchConditions, simulateDelivery } from '../physics/delivery.ts';
@@ -385,6 +385,10 @@ export interface InningsState {
   nightwatch?: string;
   /** How rattled each batter is by hostile short bowling (0..1): costs confidence. */
   hostility?: Record<string, number>;
+  /** Which side of the wicket the manager wants bowled (otherwise the plan decides). */
+  side?: WicketSide;
+  /** The side of the wicket to one batter on strike, key "bowler|batter" (names): wins over `side`. */
+  sideByPair?: Record<string, WicketSide>;
   /** Set batters this bowler goes round the wicket to, for a new angle (names). */
   roundTo?: string[];
   /** The manager's message each batter has taken in (by name). */
@@ -735,6 +739,7 @@ export function simulateOver(state: InningsState, seed: number, opts: OverOption
       ...(seqLen ? { setupStep: setup[striker.name].step, setupResumed, brokenSetUps: s.bowlerCondition.brokenSetUps ?? 0 } : {}),
     }, bSeed);
     if (s.roundTo?.includes(striker.name)) choice.wicket = 'around';
+    choice.wicket = s.sideByPair?.[`${s.bowler.name}|${striker.name}`] ?? s.side ?? choice.wicket;
     if (seqLen && choice.setupStep !== undefined) setup[striker.name].step = choice.setupStep + 1;
     const plan = planDelivery(s.bowler, { type: choice.ball.type, batter: striker.hand, wicket: choice.wicket, lengthM: choice.lengthM, lineOffM: choice.lineOffM, atPitch: !!choice.ball.rough, ripIt: !!choice.ball.rip }, bSeed, s.bowlerCondition, mctx);
     const delivery = simulateDelivery(plan.input, cond, bSeed, { sampleEvery: opts.sampleEvery ?? 0.004 });

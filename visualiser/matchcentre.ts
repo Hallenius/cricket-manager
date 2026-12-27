@@ -16,7 +16,7 @@ import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORD
   declare, chooseFollowOn, target as chaseTarget, battingLead, oversLeft, battingIndex, teamTotal, OVERS_PER_DAY, describeWeather,
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
   generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
-  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
+  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type WicketSide, wicketFor, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type Milestone, MILESTONE_LABELS, type PitchReport, pitchReport, ballReport, type BallRecord, type BattingApproach, type BattingPlan, BATTING_PLAN_LABELS, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3, type FieldChoice, type FielderSpot, resolveField, bowlerStyle, BOWLING_STRATEGIES,
   plannedBowler, planFor, withPrePlans, describePlan, ATTACK_LABELS, isTailEnder,
@@ -39,9 +39,9 @@ const ATTR_NAMES: Record<keyof TechnicalAttributes, string> = {
 
 // ---------------------------------------------------------------- state
 interface BatOrders { mode: 'approach' | 'target'; approach: BattingApproach; target: number; plan?: BattingPlan; byBowler: Record<string, string>; byPair: Record<string, string>; locked: Record<string, string>; farm: boolean; stance: Stance | 'own'; nightwatch?: string }
-interface BowlOrders { next: string; plans: Record<string, string>; areas: Record<string, TargetArea>; pairPlans: Record<string, string>; pairAreas: Record<string, TargetArea>; pairFields: Record<string, string>; customFields: Record<string, FielderSpot[]>; field: string; holdNewBall?: boolean; batterLocks?: Record<string, boolean>; /** Bowler id to the one field he bowls to both batters with, while step 3's field lock is on. */ sharedFields?: Record<string, string>; pick?: boolean }
+interface BowlOrders { next: string; plans: Record<string, string>; areas: Record<string, TargetArea>; pairPlans: Record<string, string>; pairAreas: Record<string, TargetArea>; pairFields: Record<string, string>; customFields: Record<string, FielderSpot[]>; field: string; holdNewBall?: boolean; batterLocks?: Record<string, boolean>; /** Bowler id to the one field he bowls to both batters with, while step 3's field lock is on. */ sharedFields?: Record<string, string>; pick?: boolean; /** Over or around the wicket: by bowler id, and by "bowlerId|batter" (or "*|batter"). */ sides: Record<string, WicketSide>; pairSides: Record<string, WicketSide> }
 const newBat = (): BatOrders => ({ mode: 'approach', approach: 'natural', target: 3, byBowler: {}, byPair: {}, locked: {}, farm: false, stance: 'own' });
-const newBowl = (): BowlOrders => ({ next: 'captain', plans: {}, areas: {}, pairPlans: {}, pairAreas: {}, pairFields: {}, customFields: {}, field: 'captain' });
+const newBowl = (): BowlOrders => ({ next: 'captain', plans: {}, areas: {}, pairPlans: {}, pairAreas: {}, pairFields: {}, customFields: {}, field: 'captain', sides: {}, pairSides: {} });
 
 export interface MatchConfig {
   match: MatchState;
@@ -307,6 +307,8 @@ function orders(s: MatchState): NextOverOptions {
       strategyByPair: Object.fromEntries(Object.entries(keep(bowlOrders.pairPlans)).filter(([, v]) => v).map(([k, v]) => [k, v === AREA ? 'Standard Test plan' : v])),
       areaById: Object.fromEntries(Object.entries(bowlOrders.areas).filter(([id, a]) => (a.length || a.line) && bowlOrders.plans[id] === AREA)),
       areaByPair: Object.fromEntries(Object.entries(keep(bowlOrders.pairAreas)).filter(([k, a]) => (a.length || a.line) && bowlOrders.pairPlans[k] === AREA)),
+      sideById: { ...bowlOrders.sides },
+      sideByPair: keep(bowlOrders.pairSides),
       field: fieldChoiceOf(bowlOrders.field, 'all') ?? { mode: 'captain' },
       fieldByPair,
       delayNewBall: !!bowlOrders.holdNewBall,
@@ -330,6 +332,12 @@ function planControl(key: string, kind: 'bowler' | 'pair', label: string, planOp
     ${isArea
       ? `<div class="two" style="gap:8px"><select data-alen="${k}" data-kind="${kind}" aria-label="Length">${opts(lengthOpts(), area?.length ?? '')}</select><select data-aline="${k}" data-kind="${kind}" aria-label="Line">${opts(lineOpts(), area?.line ?? '')}</select></div>`
       : `<select data-pplan="${k}" data-kind="${kind}" aria-label="${esc(label)}">${opts(planOptions, value)}</select>`}</div>`;
+}
+
+/** Over or around the wicket: a three-way toggle, where the first choice leaves it to the step before (or the plan). */
+function sideControl(key: string, kind: 'bowler' | 'pair', value: WicketSide | undefined, whom: string) {
+  const button = (v: WicketSide | '', text: string) => `<button data-side="${v}" data-key="${esc(key)}" data-kind="${kind}" aria-pressed="${(value ?? '') === v}">${text}</button>`;
+  return `<div class="planhead sidectl"><span>Wicket</span><span class="seg" role="group" aria-label="Over or around the wicket${esc(whom)}">${button('', kind === 'pair' ? 'Follow step 2' : 'Plan decides')}${button('over', 'Over')}${button('around', 'Around')}</span></div>`;
 }
 
 /** A field setting from the UI: '' = not set, 'captain', a preset name, or 'custom' (spots saved under key). */
@@ -1065,18 +1073,24 @@ function renderPreview() {
       const pre = full.strategyByPair?.[`${p.id}|${b.name}`];
       const call = calls.find((c) => c.batter === b.name);
       const bowls: [string, string, number | string] = mine ? ['Plan:', planText(mine, bowlOrders.pairAreas[key]), 3] : pre ? ['Plan:', pre, 'from your pre-match plan'] : plan ? ['Plan:', planText(plan, bowlOrders.areas[p.id]), 2] : ['Plan:', call?.plan ?? captainPlan, 'captain\u2019s choice'];
+      // Which side of the wicket: your order, or whatever the plan that applies wants to this batter.
+      const mySide = bowlOrders.pairSides[key], side2 = bowlOrders.sides[p.id];
+      const used = mine ? (mine === AREA ? '' : mine) : pre ?? (plan ? (plan === AREA ? '' : plan) : call?.plan ?? captainPlan);
+      const strat = BOWLING_STRATEGIES[used] ?? GAMBITS[used]?.strategy ?? BOWLING_STRATEGIES['Standard Test plan'];
+      const from: [string, string, number | string] = ['Wicket:', (mySide ?? side2 ?? wicketFor(strat, bw, b.hand)) === 'around' ? 'Around' : 'Over', mySide ? 3 : side2 ? 2 : 'from the plan'];
       const fkey = fieldKey(p.id, b.name);
       const ownField = pairField(fkey) ? own.fieldByPair?.[`${p.id}|${b.name}`] ?? own.fieldByPair?.[key] : undefined;
       const preField = full.fieldByPair?.[`${p.id}|${b.name}`];
       const sets: [string, string, number | string] = ownField ? ['Field:', fieldText(ownField), 3] : preField ? ['Field:', fieldText(preField), 'from your pre-match plan'] : ['Field:', fieldText(own.field), 1];
       const fieldOpts: [string, string][] = [['', 'Follow step 1'], ['captain', 'Captain\u2019s field'], ...Object.keys(FIELDS).map((k) => [k, k] as [string, string]), ['custom', bowlOrders.customFields[fkey] ? 'Custom field' : 'Custom field (set it up)']];
-      return `<div class="bpair">${batterHead(b.name, i, `<button class="lock" data-block="${esc(b.name)}" data-from="${esc(`${p.id}|${b.name}`)}" aria-pressed="${locked}" title="${locked ? 'Go back to a plan for each bowler' : 'Use this plan and field for this batter whichever bowler is on'}">${lockText(locked)}</button>`)}
+      return `<div class="bpair">${batterHead(b.name, i, `<button class="lock" data-block="${esc(b.name)}" data-from="${esc(`${p.id}|${b.name}`)}" aria-pressed="${locked}" title="${locked ? 'Go back to a plan for each bowler' : 'Use this plan, side of the wicket and field for this batter whichever bowler is on'}">${lockText(locked)}</button>`)}
         ${planControl(key, 'pair', 'Plan', [['', 'Follow step 2'], ...list], bowlOrders.pairPlans[key] ?? '', bowlOrders.pairAreas[key])}
+        ${sideControl(key, 'pair', mySide, ` to ${b.name}`)}
         <div class="sel fieldsel"><label>Field</label><div class="lockrow"><select data-bf="${esc(fkey)}" data-box="${i}" aria-label="Field against ${esc(b.name)}">${opts(fieldOpts, pairField(fkey))}</select><button data-editfield="${esc(fkey)}" data-title="Field for ${esc(locked && !sharing ? 'every bowler' : p.name)} to ${sharing ? 'both batters' : esc(b.name)}">Edit field</button></div>${i === 0 && pairNames.length > 1 ? shareBtn : ''}</div>
-        ${outcome([bowls, sets])}</div>`;
+        ${outcome([bowls, from, sets])}</div>`;
     }).join('');
     ctl = flow(`${teamField()}<p class="note">The captain picks the bowling plans until you set one in step 2 or 3.</p>`,
-      `${planControl(p.id, 'bowler', 'Plan', [['', `Captain\u2019s plan (${captainPlan})`], ...list], plan, bowlOrders.areas[p.id])}${captainNote(s, p, plan)}`,
+      `${planControl(p.id, 'bowler', 'Plan', [['', `Captain\u2019s plan (${captainPlan})`], ...list], plan, bowlOrders.areas[p.id])}${sideControl(p.id, 'bowler', bowlOrders.sides[p.id], '')}${captainNote(s, p, plan)}`,
       `<div class="pairs sharable${sharing ? ' sharing' : ''}" data-batters="${esc(JSON.stringify(pairNames))}">${batters}</div>`);
   } else {
     const tb = batOrders.byBowler[p.name] ?? '';
@@ -1552,6 +1566,12 @@ function drawFielders(g: CanvasRenderingContext2D, dots: ReturnType<typeof field
   g.textBaseline = 'alphabetic';
 }
 
+/** Whether the ground shows the wagon wheel. Hiding it leaves the field easier to see. Remembered on this device. */
+const WHEEL_KEY = 'cricket-manager-wagon-wheel';
+let wheelOn = true;
+try { wheelOn = localStorage.getItem(WHEEL_KEY) !== 'off'; } catch { /* storage unavailable */ }
+const wheelText = () => `${wheelOn ? 'Hide' : 'Show'} wagon wheel`;
+
 function drawGround(t: number) {
   { const b3 = document.getElementById('bLast3d'); if (b3) b3.hidden = !lastBall; }
   const c = $('ground') as HTMLCanvasElement;
@@ -1586,7 +1606,7 @@ function drawGround(t: number) {
   for (const y of [a[1], b[1]]) g.fillRect(cx - pw * 0.16, y - 1, pw * 0.32, 2);
   // Wagon wheel for the innings being shown.
   const inn = pending ? match.inningsNo : match.inningsNo;
-  for (const s of wagon) {
+  for (const s of wheelOn ? wagon : []) {
     if (s.innings !== inn) continue;
     // Shown from each batter's point of view: off-side shots on the off side, whatever their hand.
     const m = s.hand === 'left' ? -1 : 1;
@@ -1895,7 +1915,7 @@ const TEMPLATE = `
     </div>
     <div class="two">
       <div class="card"><h2>${icon('pulse')}Commentary</h2><div class="commbox"><ul class="comm" id="comm"></ul></div></div>
-      <div class="card"><h2>${icon('field')}The ground</h2><p class="gwhat" id="gWhat"></p><div class="gwrap"><canvas id="ground" aria-label="The ground: click a fielder to see who is there"></canvas><div class="gwho" id="gWho" role="status" hidden></div></div><div class="gfoot"><span class="glegend"><b>Runs</b>${[1, 2, 3, 4, 6].map((r) => `<span><i style="background:${RUN_COLOURS[r]}"></i>${r}</span>`).join('')}</span><button id="bLast3d" hidden>${icon('cube')}Last ball in 3D</button></div></div>
+      <div class="card"><h2>${icon('field')}The ground</h2><p class="gwhat" id="gWhat"></p><div class="gwrap"><canvas id="ground" aria-label="The ground: click a fielder to see who is there"></canvas><div class="gwho" id="gWho" role="status" hidden></div></div><div class="gfoot"><span class="glegend" id="gLegend"${wheelOn ? '' : ' hidden'}><b>Runs</b>${[1, 2, 3, 4, 6].map((r) => `<span><i style="background:${RUN_COLOURS[r]}"></i>${r}</span>`).join('')}</span><span class="gbtns"><button id="bWheel">${wheelText()}</button><button id="bLast3d" hidden>${icon('cube')}Last ball in 3D</button></span></div></div>
     </div>
     <div class="card"><h2>${icon('table')}Scorecards</h2><div class="tabs" id="scTabs"></div><div id="scorecard"></div></div>
     <div class="two" id="sheets"></div>
@@ -2105,6 +2125,14 @@ function wire() {
     renderAll();
     changed();
   });
+  $('bWheel').addEventListener('click', () => {
+    wheelOn = !wheelOn;
+    try { localStorage.setItem(WHEEL_KEY, wheelOn ? 'on' : 'off'); } catch { /* storage unavailable */ }
+    $('bWheel').textContent = wheelText();
+    $('gLegend').hidden = !wheelOn;
+    // A ball on its way redraws the ground itself.
+    if (!anim) drawGround(1e9);
+  });
   $('bowlOrders').addEventListener('change', (e) => {
     const el = e.target as HTMLSelectElement;
     if (el.id === 'oPre' && match.prePlans) { match = { ...match, prePlans: { ...match.prePlans, off: !(el as unknown as HTMLInputElement).checked } }; fieldPreview = null; renderPreview(); renderOrders(); changed(); return; }
@@ -2130,6 +2158,14 @@ function wire() {
       renderPreview(); renderOrders();
       return;
     }
+    const sd = (e.target as HTMLElement).closest('[data-side]') as HTMLElement | null;
+    if (sd) {
+      const sides = sd.dataset.kind === 'pair' ? bowlOrders.pairSides : bowlOrders.sides;
+      if (sd.dataset.side) sides[sd.dataset.key!] = sd.dataset.side as WicketSide;
+      else delete sides[sd.dataset.key!];
+      redrawPlans();
+      return;
+    }
     const bl = (e.target as HTMLElement).closest('[data-block]') as HTMLElement | null;
     if (bl) {
       const name = bl.dataset.block!;
@@ -2143,6 +2179,7 @@ function wire() {
         const to = `*|${name}`;
         if (bowlOrders.pairPlans[from] && !bowlOrders.pairPlans[to]) bowlOrders.pairPlans[to] = bowlOrders.pairPlans[from];
         if (bowlOrders.pairAreas[from] && !bowlOrders.pairAreas[to]) bowlOrders.pairAreas[to] = bowlOrders.pairAreas[from];
+        if (bowlOrders.pairSides[from] && !bowlOrders.pairSides[to]) bowlOrders.pairSides[to] = bowlOrders.pairSides[from];
         if (pairField(field) && !bowlOrders.pairFields[to]) copyField(field, to);
       }
       renderPreview(); renderOrders();

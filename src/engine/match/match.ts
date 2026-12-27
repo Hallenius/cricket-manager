@@ -7,7 +7,7 @@ import { matchUp, planAgainst, readChance, viewBatter } from './tactics.ts';
 import { type CoachEye, type CoachNote, type GoalResult, type SentShout, type ShoutId, type StandGoal, coachWatch, settleStand } from './dressingroom.ts';
 import { REVIEWS, type Umpire, type Umpiring } from './umpires.ts';
 import type { Tempo, Stance, BattingPlan } from '../batting/shots.ts';
-import type { TargetArea } from '../bowling/strategies.ts';
+import type { TargetArea, WicketSide } from '../bowling/strategies.ts';
 import { skillFor } from '../batting/skills.ts';
 import { bowlerStyle, deliveryAttr, isSpin } from '../bowling/bowler.ts';
 import { type PlayerCondition, heatDrainFactor, recover } from '../bowling/stamina.ts';
@@ -262,6 +262,10 @@ export interface BowlingOrders {
   fieldByPair?: Record<string, FieldChoice>;
   /** A target area for one bowler against one batter, key "bowlerId|batterName" (with the Standard Test plan). */
   areaByPair?: Record<string, TargetArea>;
+  /** Over or around the wicket for a bowler (by id); otherwise the plan decides. */
+  sideById?: Record<string, WicketSide>;
+  /** Over or around the wicket for one bowler against one batter, key "bowlerId|batterName". */
+  sideByPair?: Record<string, WicketSide>;
   /** Optional rough target area per bowler (by id), used with the Standard Test plan. */
   areaById?: Record<string, TargetArea>;
   field?: FieldChoice;
@@ -791,6 +795,7 @@ export function playNextOver(s0: MatchState, opts: NextOverOptions = {}, changes
     strategyByPair: { ...captainPlans(s, bowlerP, o), ...aiTailPlans(s, bowlerP), ...pairPlans(o.bowling?.strategyByPair, bowlerP.id, bowler.name) },
     fieldByPair: pairPlans(o.bowling?.fieldByPair, bowlerP.id, bowler.name),
     areaByPair: pairPlans(o.bowling?.areaByPair, bowlerP.id, bowler.name),
+    side: o.bowling?.sideById?.[bowlerP.id], sideByPair: pairPlans(o.bowling?.sideByPair, bowlerP.id, bowler.name),
   });
   // Brought on for the first time this innings in the spot they like best: a little extra confidence.
   const used = s.summaries[s.inningsNo].bowlingOrder;
@@ -812,6 +817,7 @@ export function playNextOver(s0: MatchState, opts: NextOverOptions = {}, changes
     strategyByPair: { ...captainPlans(s, bowlerP, opts), ...aiTailPlans(s, bowlerP), ...pairPlans(opts.bowling?.strategyByPair, bowlerP.id, bowler.name) },
     fieldByPair: pairPlans(opts.bowling?.fieldByPair, bowlerP.id, bowler.name),
     areaByPair: pairPlans(opts.bowling?.areaByPair, bowlerP.id, bowler.name),
+    side: opts.bowling?.sideById?.[bowlerP.id], sideByPair: pairPlans(opts.bowling?.sideByPair, bowlerP.id, bowler.name),
     otherEnd: undefined,
     roundTo: newAngle(s, bowlerP),
     tempoByRole: roleTempos(battingSide(s)),

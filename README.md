@@ -467,6 +467,8 @@ Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback 
 - **Goals** (`goalOptions`, `settleStand`): put on 50, bat to the break, bat out ten overs, or reach a total by the break. Reaching it adds 0.1 to both batters' confidence and missing it takes 0.07 off, fading 12% an over (`InningsState.lift`). A total outlives a wicket; the others end with the stand.
 - **Moods** (`batterMood`): one label for what matters most (hostile bowling, dot-ball pressure, plays and misses, the last 24 balls, time in) and a mindset (Positive, Balanced, Cautious) from the orders and the batter's nature. A label only describes; it changes nothing. `BallRecord.felt` lets it follow an over ball by ball.
 - **Assistant coach** (`coachWatch`): while the manager's side bats, at most one note every two overs: a new angle, keeper up, short bowling, a leg-side trap, reverse swing, men round the bat, a spread field. Off switch in the batting orders.
+- **Hide wagon wheel**: a button under The ground takes the run lines off so the field is easier to see. Remembered on the device.
+- **Over or around the wicket** (`sideById`, `sideByPair` in the manager's bowling orders): a toggle in step 2 for the bowler and step 3 for each batter. Step 3 beats step 2, and either beats the plan, whose own side is used otherwise. Changes between balls apply from the next ball.
 - **New angle** (`newAngle`): opposing captains who see it sometimes go round the wicket to a batter who has faced 36 balls.
 - **Declaring** (`declareOutlook`): the pop-up shows the target, overs left, the rate they need and the overs for each wicket.
 - **Session summary**: a second tab, State of the game (`stateHtml` in `matchcentre.ts`).
