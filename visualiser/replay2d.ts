@@ -62,8 +62,8 @@ export class Replay2D implements ReplayView {
   get time() { return this.t; }
 
   /** Which camera is live: the director cuts to the stumps or the aerial shot. */
-  private cam(): Exclude<CameraName, 'auto' | 'free'> {
-    if (this.camera === 'free') return 'broadcast';
+  private cam(): Exclude<CameraName, 'auto' | 'free' | 'bowler'> {
+    if (this.camera === 'free' || this.camera === 'bowler') return 'broadcast';
     if (this.camera !== 'auto') return this.camera;
     const tl = this.tl!;
     if (tl.stumps && this.t > tl.impactT - 0.05) return 'stumps';

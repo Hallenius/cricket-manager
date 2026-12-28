@@ -7,7 +7,7 @@ import {
   type CameraName, type ReplayOptions, type ReplayView, type Timeline, CAMERA_LABELS, at, buildTimeline, dashX,
 } from './replaytimeline.ts';
 import {
-  type Pose, type V3, Bat, Figure, UP, V, Wicket, X_END, MID, BOUNDARY, clamp01, leftOf, mixPose, mixV, runPose, skinFor, smooth, standPose,
+  type Pose, type V3, Bat, Figure, UP, V, Wicket, X_END, MID, BOUNDARY, clamp01, leftOf, mixPose, mixV, runPose, skinFor, smooth, standPose, turn,
   type Kit,
 } from './scene3d.ts';
 import { type Kick, type World, Dirt, buildWorld } from './world3d.ts';
@@ -15,6 +15,7 @@ import { Post } from './post3d.ts';
 import { ballShape } from './procgeo.ts';
 import { ballMaps } from './proctex.ts';
 import { Take, solid } from './fieldmotion.ts';
+import { BowlAction } from './bowlaction.ts';
 import { Swing, type SwingFrame } from './batswing.ts';
 import { Replay2D } from './replay2d.ts';
 import { ReplaySound } from './replaysound.ts';
@@ -23,7 +24,7 @@ const E = (p: Vec3) => V(p.x, p.y, p.z);
 const WHITES = { shirt: '#f6f3ea', trousers: '#f0ede2' };
 const STRIDE = (2 * Math.PI) / 2.7;
 
-type Rig = 'broadcast' | 'side' | 'stumps' | 'aerial' | 'follow' | 'catch' | 'hawkeye' | 'runout' | 'free';
+type Rig = 'broadcast' | 'bowler' | 'side' | 'stumps' | 'aerial' | 'follow' | 'catch' | 'hawkeye' | 'runout' | 'free';
 interface Shot { pos: V3; tgt: V3; fov: number; label: string }
 
 interface FielderFig { name: string; fig: Figure; home: V3; fwd: V3; close: boolean; keeper: boolean; bowler: boolean; phase: number }
@@ -63,7 +64,8 @@ export class Replay3D implements ReplayView {
   private off = 1;
   private lastShot: Shot | null = null;
   // Per-ball numbers worked out once in load().
-  private bw!: { rel: V3; bodyY: number; arm: number; h: number; speed: number; chestRel: V3; home: V3 };
+  private action!: BowlAction;
+  private bowled: { t: number; pose: Pose; ball: V3 } | null = null;
   private bt!: { h: number; swing: Swing; lane: number };
   private nsLane = -1.5;
   /** How the fielder who gets to the ball does it, and where the ball is once they have it. */
@@ -127,7 +129,6 @@ export class Replay3D implements ReplayView {
     // Pink with a dark seam in a day-night match.
     Object.assign(this.ballMesh.material, ballMaps(!!b.light));
     for (const w of this.wickets) w.lit = !!b.light;
-    this.dirt.kicks = this.kicks(tl);
     this.free.set = false;
     this.lastShot = null;
     const [batCol, fieldCol] = opts.colours ?? ['#1f4e8c', '#1d6b47'];
@@ -139,22 +140,24 @@ export class Replay3D implements ReplayView {
 
     // The bowler's action is built backwards from the release point.
     const rel = E(b.delivery.samples[0]?.p ?? { x: BOWLER_POPPING_X + 0.25, y: 0.3, z: 2 });
-    const sy = Math.sign(rel.y || 1);
-    const bodyY = rel.y + (b.choice.wicket === 'around' ? -1 : 1) * sy * 0.24;
-    const arm = Math.sign(rel.y - bodyY) || 1; // +1: the bowling shoulder is the left one
-    const hB = Math.max(0.92, Math.min(1.1, rel.z / 2.0));
-    const A = 0.6 * hB, th = (8 * Math.PI) / 180;
-    const shoulder = rel.clone().sub(V(Math.sin(th) * A, 0, Math.cos(th) * A));
-    const chestRel = shoulder.clone().sub(V(0, arm * 0.2 * hB, -0.04));
     const bowlerSpot = b.fielders.find((f) => f.bowler);
-    this.bw = { rel, bodyY, arm, h: hB, speed: tl.spin ? 2.4 : 5.6, chestRel, home: bowlerSpot ? E(bowlerSpot.p) : V(rel.x + 2.5, bodyY, 0) };
+    const hB = Math.max(0.92, Math.min(1.1, rel.z / 2.0));
+    const away = Math.sign(rel.y || 1);
+    this.action = new BowlAction({
+      rel, h: hB, kind: tl.bowling, name: b.bowler, startT: tl.startT, home: bowlerSpot ? E(bowlerSpot.p) : V(rel.x + 2.5, rel.y, 0),
+      // The bowling arm is the one next to the stumps from over the wicket, and the far one from around it.
+      arm: (b.choice.wicket === 'around' ? -away : away) > 0 ? 'right' : 'left',
+      vary: (((b.delivery.release?.speedKph ?? 0) * 7.3) % 1 + 1) % 1, overstepped: b.outcome.noBallReason === 'overstepped',
+    });
+    this.bowled = null;
+    this.dirt.kicks = this.kicks(tl);
 
     // Fielders.
     this.fielders = [];
     const batterAt = V(BATTER_POPPING_X, 0, 0);
     for (const f of b.fielders) {
       const who = f.player ?? f.name;
-      const kit: Kit = { ...WHITES, skin: skinFor(who), hat: fieldCol, pads: f.keeper, gloves: f.keeper ? '#c9772e' : undefined, bigGloves: f.keeper, height: 0.96 + (who.length % 5) * 0.02 };
+      const kit: Kit = { ...WHITES, skin: skinFor(who), hat: fieldCol, pads: f.keeper, gloves: f.keeper ? '#c9772e' : undefined, bigGloves: f.keeper, height: f.bowler ? hB : 0.96 + (who.length % 5) * 0.02 };
       const fig = new Figure(kit);
       const home = E(f.p).setZ(0);
       const fwd = batterAt.clone().sub(home).setZ(0).normalize();
@@ -170,7 +173,7 @@ export class Replay3D implements ReplayView {
     this.nonStriker = new Figure({ ...batKit, skin: skinFor(b.nonStriker ?? 'partner'), height: 1 });
     this.umpire = new Figure({ shirt: '#e9edf2', trousers: '#23272e', skin: skinFor('umpire'), hat: '#f3efe2', widebrim: true, height: 1 });
     this.dyn.add(this.striker.group, this.nonStriker.group, this.umpire.group, this.bat.group, this.bat2.group);
-    this.nsLane = bodyY >= 0 ? -1.55 : 1.55;
+    this.nsLane = away > 0 ? -1.55 : 1.55;
     this.prepareBatter(hBat);
     this.prepareHawkEye();
     this.planTake();
@@ -190,6 +193,11 @@ export class Replay3D implements ReplayView {
     }
     if (tl.stumps) out.push({ t: tl.impactT, at: V(X_END, 0, 0), dir: V(1, 0, 0), power: 1.1, grass: false });
     if (tl.throwHit) out.push({ t: tl.throwHit.t, at: V(tl.throwHit.end ? X_END : 0, 0, 0), dir: V(tl.throwHit.end ? 1 : -1, 0, 0), power: 0.8, grass: false });
+    // The front foot slamming down, and a little off the back one.
+    for (const s of this.action.steps) {
+      if (s.what === 'front') out.push({ t: s.t0, at: s.p, dir: V(1, 0, 0), power: tl.spin ? 0.25 : 0.6, grass: false });
+      else if (s.what === 'back' && !tl.spin) out.push({ t: s.t0, at: s.p, dir: V(1, 0, 0), power: 0.35, grass: false });
+    }
     return out.sort((a, b) => a.t - b.t);
   }
 
@@ -283,94 +291,10 @@ export class Replay3D implements ReplayView {
   }
 
   // ---------------------------------------------------------------- the bowler
-  private bowlerPose(t: number): { pose: Pose; hand: V3 } {
-    const { rel, bodyY, arm, h, speed, chestRel, home } = this.bw;
-    const fwd = V(1, 0, 0);
-    const side = leftOf(fwd); // +y
-    const A = 0.6 * h;
-    const tG = this.tl!.spin ? -0.36 : -0.42; // gather
-    const xG = rel.x - (this.tl!.spin ? 1.9 : 2.4);
-    const armSide = (p: V3, d: number) => p.clone().addScaledVector(side, arm * d);
-    const feet = (bowlSide: V3, other: V3) => (arm > 0 ? { footL: bowlSide, footR: other } : { footL: other, footR: bowlSide });
-    const hands = (bowl: V3, other: V3) => (arm > 0 ? { handL: bowl, handR: other } : { handL: other, handR: bowl });
-
-    // Running in.
-    const runAt = (tt: number) => {
-      const x = xG - speed * (tG - tt);
-      const p = runPose(V(x, bodyY, 0), fwd, h, x * STRIDE * (this.tl!.spin ? 1.6 : 1), this.tl!.spin ? 0.45 : 1);
-      // Ball hand tucked in at the hip rather than pumping.
-      const tuck = p.pelvis.clone().add(V(0.12, arm * 0.2, 0.18));
-      return { ...p, ...hands(tuck, arm > 0 ? p.handR : p.handL) };
-    };
-    // Key positions through the action.
-    const k2: Pose = (() => { // the bound
-      const pel = V(rel.x - 1.75, bodyY, 1.08 * h);
-      const ch = pel.clone().add(V(-0.05, 0, 0.5 * h));
-      return {
-        pelvis: pel, chest: ch, head: ch.clone().add(V(0.03, 0, 0.25 * h)),
-        ...hands(armSide(ch, 0.1).add(V(0.12, 0, 0.02)), armSide(ch, -0.14).add(V(0.25, 0, 0.42))),
-        ...feet(V(pel.x - 0.25, bodyY + arm * 0.08, 0.36), V(pel.x + 0.22, bodyY - arm * 0.08, 0.5)), fwd,
-      };
-    })();
-    const k3: Pose = (() => { // back foot down, coiled
-      const pel = V(rel.x - 1.02, bodyY, 0.93 * h);
-      const ch = pel.clone().add(V(-0.12, 0, 0.49 * h));
-      return {
-        pelvis: pel, chest: ch, head: ch.clone().add(V(0.05, 0, 0.25 * h)),
-        ...hands(armSide(ch, 0.2).add(V(-0.3, 0, -0.35)), armSide(ch, -0.16).add(V(0.3, 0, 0.5))),
-        ...feet(V(rel.x - 1.2, bodyY + arm * 0.06, 0), V(rel.x - 0.5, bodyY - arm * 0.08, 0.42)), fwd,
-      };
-    })();
-    const k4: Pose = (() => { // release
-      const pel = chestRel.clone().add(V(-0.1, 0, -0.5 * h));
-      return {
-        pelvis: pel, chest: chestRel.clone(), head: chestRel.clone().add(V(0.09, -arm * 0.05, 0.24 * h)),
-        ...hands(rel.clone(), armSide(pel, -0.22).add(V(0.12, 0, 0.12))),
-        ...feet(V(rel.x - 0.95, bodyY + arm * 0.05, 0.28), V(rel.x - 0.12, bodyY - arm * 0.06, 0)), fwd,
-      };
-    })();
-    const k5: Pose = (() => { // follow-through
-      const pel = V(rel.x + 0.6, bodyY, 0.9 * h);
-      const ch = pel.clone().add(V(0.36, 0, 0.3 * h));
-      return {
-        pelvis: pel, chest: ch, head: ch.clone().add(V(0.14, 0, 0.2 * h)),
-        ...hands(armSide(ch, -0.18).add(V(0.05, 0, -0.5)), armSide(pel, -0.2).add(V(-0.32, 0, 0.36))),
-        ...feet(V(rel.x + 1.0, bodyY + arm * 0.1, 0), V(rel.x + 0.05, bodyY - arm * 0.05, 0.3)), fwd,
-      };
-    })();
-    const tK = this.tl!.spin ? [-0.3, -0.16, 0, 0.26] : [-0.3, -0.14, 0, 0.22];
-    let pose: Pose;
-    if (t <= tG) pose = runAt(t);
-    else if (t <= tK[0]) pose = mixPose(runAt(tG), k2, smooth((t - tG) / (tK[0] - tG)));
-    else if (t <= tK[1]) pose = mixPose(k2, k3, smooth((t - tK[0]) / (tK[1] - tK[0])));
-    else if (t <= tK[2]) pose = mixPose(k3, k4, (t - tK[1]) / (tK[2] - tK[1]));
-    else if (t <= tK[3]) pose = mixPose(k4, k5, smooth((t - tK[2]) / (tK[3] - tK[2])));
-    else {
-      // Pull up and drift to where the bowler finishes.
-      const start = V(rel.x + 0.6, bodyY, 0);
-      const u = smooth((t - tK[3]) / 1.3);
-      const pos = mixV(start, home, u);
-      const dirv = home.clone().sub(start).setZ(0);
-      const dist = dirv.length() * u;
-      const f2 = dirv.lengthSq() > 0.01 ? dirv.normalize() : fwd;
-      const jog = runPose(pos, mixV(fwd, f2, 0.5).normalize(), h, dist * STRIDE * 1.3, 0.5 * (1 - u));
-      const st = standPose(pos, fwd, h, 0.15, 0.3);
-      pose = mixPose(mixPose(k5, jog, smooth((t - tK[3]) / 0.25)), st, smooth((u - 0.75) / 0.25));
-    }
-    // The bowling arm comes over in a circle: wound back as the back foot lands, straight at release, on down across the body.
-    let hand = arm > 0 ? pose.handL : pose.handR;
-    if (t > tK[1] - 0.02 && t < tK[3] + 0.1) {
-      const sh = pose.chest.clone().addScaledVector(side, arm * 0.2 * h).add(V(0, 0, -0.04));
-      const deg = t <= 0 ? -118 + (126 * (t - tK[1])) / (0 - tK[1]) : 8 + 150 * clamp01(t / tK[3]);
-      const a = (deg * Math.PI) / 180;
-      const across = t > 0 ? -arm * 0.3 * clamp01(t / tK[3]) : 0;
-      const circ = sh.clone().add(V(Math.sin(a) * A, across, Math.cos(a) * A));
-      const blendIn = smooth((t - (tK[1] - 0.02)) / 0.05), blendOut = 1 - smooth((t - tK[3]) / 0.1);
-      hand = mixV(hand, circ, Math.min(blendIn, blendOut));
-      if (Math.abs(t) < 1e-3) hand = rel.clone();
-      pose = { ...pose, ...(arm > 0 ? { handL: hand } : { handR: hand }) };
-    }
-    return { pose, hand };
+  /** What the bowler is doing at `t`, once a frame. */
+  private bowlerPose(t: number): { pose: Pose; ball: V3 } {
+    if (this.bowled?.t !== t) this.bowled = { t, ...this.action.at(t) };
+    return this.bowled;
   }
 
   // ---------------------------------------------------------------- the batters
@@ -444,7 +368,14 @@ export class Replay3D implements ReplayView {
   /** What each fielder does until the ball is theirs to field. */
   private waiting(f: FielderFig, t: number, ballNow: V3): Pose {
     const tl = this.tl!, h = f.fig.h, { home, fwd } = f;
-    if (f.bowler) return this.bowlerPose(t).pose;
+    if (f.bowler) {
+      const pose = this.bowlerPose(t).pose;
+      // Head up after it once it's been hit.
+      const to = V(ballNow.x - pose.head.x, ballNow.y - pose.head.y, 0), k = smooth((t - tl.contactT - 0.1) / 0.3);
+      if (k <= 0 || to.lengthSq() < 1) return pose;
+      const turnTo = Math.max(-1.25, Math.min(1.25, Math.atan2(pose.fwd.x * to.y - pose.fwd.y * to.x, pose.fwd.dot(to))));
+      return { ...pose, look: turn(pose.look ?? pose.fwd, pose.fwd.clone().applyAxisAngle(UP, turnTo), k) };
+    }
     if (f.keeper) {
       // Squatting, rising with the ball.
       if (tl.contactT < Infinity || t <= 0.2) return standPose(home, fwd, h, 0.95 - 0.4 * smooth((t + 0.5) / 0.5), 1);
@@ -551,6 +482,13 @@ export class Replay3D implements ReplayView {
     const X = X_END;
     const ground = (p: V3) => V(p.x, p.y, 0);
     switch (name) {
+      case 'bowler': {
+        // Square of the crease on the bowler's open side: along with the run-up, then round after the ball.
+        const g = -Math.sign(this.nsLane), k = smooth((t - 0.32) / 0.5);
+        const b = this.bowlerPose(Math.min(t, 0.8)).pose.pelvis, x = Math.max(-18, Math.min(2.6, b.x));
+        const pos = V(x * 0.75 + 1.6, g * 8.5, 1.55);
+        return { pos, tgt: mixV(V(x + 0.25, 0.3 * g, 1.0), mixV(V(X - 4, 0, 0.8), ground(ballNow), tl.contactT < t ? 0.6 : 0), k), fov: 27 - 5 * k, label: 'Bowler\u2019s action' };
+      }
       case 'side': return { pos: V(X - 2.6, -19 * off, 1.9), tgt: V(X - 2.6, 0, 0.8), fov: 21, label: 'Side-on' };
       case 'stumps': return { pos: V(X + 3.3, -2.2 * off, 0.85), tgt: V(X - 0.3, 0, 0.45), fov: 40, label: 'Stump cam' };
       case 'hawkeye': return { pos: V(X - 12.5, -1.4 * off, 2.7), tgt: V(X - 0.6, 0, 0.3), fov: 17, label: 'Ball tracking' };
@@ -592,8 +530,9 @@ export class Replay3D implements ReplayView {
       }
       default: {
         // Behind the bowler's arm, long lens: tightens on the batter as the ball is on its way.
-        const k = smooth((t + 0.1) / 0.5);
-        return { pos: V(-50, 0, 10.5), tgt: mixV(V(9, 0, 0.9), V(X - 5, 0, 0.9), k), fov: 9.6 - 3.0 * k, label: this.camera === 'auto' ? 'Director\u2019s cut' : 'Broadcast' };
+        // It starts wide enough to have the bowler running in.
+        const k = smooth((t + 0.1) / 0.5), far = 1 - smooth((t + 1.9) / 1.6);
+        return { pos: V(-50, 0, 10.5), tgt: mixV(V(9 - 7.5 * far, 0, 0.9), V(X - 5, 0, 0.9), k), fov: 9.6 + 3.2 * far - 3.0 * k, label: this.camera === 'auto' ? 'Director\u2019s cut' : 'Broadcast' };
       }
     }
   }
@@ -651,7 +590,7 @@ export class Replay3D implements ReplayView {
 
     // The ball: in the hand until it's let go.
     const bowl = this.bowlerPose(Math.min(t, 0));
-    const ballNow = t < 0 ? bowl.hand.clone() : E(at(tl.path, t));
+    const ballNow = t < 0 ? bowl.ball.clone() : E(at(tl.path, t));
     ballNow.z = Math.max(0.036, ballNow.z);
 
     this.drawFielders(t, ballNow);
@@ -711,6 +650,8 @@ export class Replay3D implements ReplayView {
       const p = fig.shadow.position;
       fig.shadow.visible = Math.hypot(p.x - shade.x, p.y - shade.y) > reachOf - 0.5;
       if (fig !== this.striker || !tracking) fig.group.visible = Math.hypot(p.x - s.pos.x, p.y - s.pos.y) > 1.1 || s.pos.z > 3;
+      // Nobody stands between the bowler's camera and the bowler.
+      if (name === 'bowler' && fig !== this.fielders.find((f) => f.bowler)?.fig && Math.hypot(p.x - s.pos.x, p.y - s.pos.y) < 5.5) fig.group.visible = false;
       // Anyone out of the picture, shadow and all, isn't drawn.
       if (!this.frustum.intersectsSphere(inView.set(V(p.x, p.y, 0.9), 3.2))) fig.group.visible = false;
     }

@@ -3,14 +3,14 @@
 // stop, any throw at the stumps, and the batters' running.
 import {
   BATTER_STUMPS_X, BATTER_POPPING_X, BOWLER_POPPING_X, bodyHit, findStumpImpact, simulateStumps,
-  type BallRecord, type Rope, type StumpsResult, type Vec3,
+  SPIN_TYPES, type BallRecord, type Rope, type StumpsResult, type Vec3,
 } from '../src/engine/index.ts';
 
 export interface Pt { t: number; p: Vec3 }
 
-export type CameraName = 'auto' | 'broadcast' | 'side' | 'stumps' | 'aerial' | 'free';
+export type CameraName = 'auto' | 'broadcast' | 'bowler' | 'side' | 'stumps' | 'aerial' | 'free';
 export const CAMERA_LABELS: Record<CameraName, string> = {
-  auto: 'Director\u2019s cut', broadcast: 'Broadcast', side: 'Side-on', stumps: 'Stump cam', aerial: 'Aerial', free: 'Free (drag to look around)',
+  auto: 'Director\u2019s cut', broadcast: 'Broadcast', bowler: 'Bowler\u2019s action', side: 'Side-on', stumps: 'Stump cam', aerial: 'Aerial', free: 'Free (drag to look around)',
 };
 
 /** What a replay view offers the match screen (WebGL or the 2D fallback). */
@@ -76,7 +76,21 @@ export interface Timeline {
   /** When something decisive happened (for the umpire and slow motion). */
   eventT: number;
   spin: boolean;
+  /** What sort of bowler: their run-up and action. */
+  bowling: BowlingKind;
 }
+
+/** How the bowler runs in and bowls. */
+export type BowlingKind = 'fast' | 'fastMedium' | 'medium' | 'finger' | 'wrist';
+export function bowlingKind(b: BallRecord): BowlingKind {
+  if (b.bowlerStyle) return b.bowlerStyle === 'offSpin' ? 'finger' : b.bowlerStyle === 'legSpin' ? 'wrist' : b.bowlerStyle;
+  // A ball from before the style was kept: go by what was bowled, and how fast.
+  if ((SPIN_TYPES as string[]).includes(b.choice?.ball?.type)) return b.deliveryName === 'Googly' || /leg|slider/i.test(b.deliveryName) ? 'wrist' : 'finger';
+  const speed = b.delivery.release?.speedKph ?? b.plan.executed.speedKph;
+  return speed >= 138 ? 'fast' : speed >= 124 ? 'fastMedium' : 'medium';
+}
+/** Seconds of run-up shown before the ball is let go. */
+const RUN_UP: Record<BowlingKind, number> = { fast: 3.2, fastMedium: 3.1, medium: 2.8, finger: 2.1, wrist: 2.3 };
 
 const v3 = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -121,8 +135,7 @@ export function buildTimeline(b: BallRecord, seed: number): Timeline {
   let eventT = Infinity;
   const striker: Dash[] = [];
   const nonStriker: Dash[] = [];
-  const speed = b.delivery.release?.speedKph ?? b.plan.executed.speedKph;
-  const spin = speed < 105;
+  const bowling = bowlingKind(b), spin = bowling === 'finger' || bowling === 'wrist';
   const f = b.outcome.fielding;
 
   if (kind === 'bowled' || kind === 'played on') {
@@ -263,8 +276,8 @@ export function buildTimeline(b: BallRecord, seed: number): Timeline {
   const passT = del.find((s) => s.p.x >= BATTER_POPPING_X - 0.3)?.t ?? (del[del.length - 1]?.t ?? 1);
   const swingT = contactT < Infinity ? contactT : passT;
   return {
-    path, projection, stumps, impactT, contactT, startT: spin ? -1.3 : -2.0, endT, catcher, kind, catchAt, catchT, dropped, swingT,
-    throwHit, striker, nonStriker, eventT, spin,
+    path, projection, stumps, impactT, contactT, startT: -RUN_UP[bowling], endT, catcher, kind, catchAt, catchT, dropped, swingT,
+    throwHit, striker, nonStriker, eventT, spin, bowling,
   };
 }
 

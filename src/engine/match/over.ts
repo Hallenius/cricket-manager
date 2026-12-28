@@ -1,7 +1,7 @@
 import { type Rope, fitField } from './rope.ts';
 import { DEFAULT_BATTING, type BodyBox, type Intent, type MockBatter, type ShotResult, type Stance, type Tempo, type BattingPlan, playShot, SHOTS, stateAt, stateAtPath, timeAtX, confidenceFor } from '../batting/shots.ts';
 import { liftAt } from '../players/positions.ts';
-import { type Bowler, type PlannedDelivery, bowlerStyle, isSpin, deliveryLabel, deliverySkill, planDelivery, stockTurnRps } from '../bowling/bowler.ts';
+import { type Bowler, type BowlerStyle, type PlannedDelivery, bowlerStyle, isSpin, deliveryLabel, deliverySkill, planDelivery, stockTurnRps } from '../bowling/bowler.ts';
 import { type MentalAttributes, dotPressure, effectiveMental, mentalOf, mu, updateRattled, updateBowlerConfidence, bowlerConfidenceAfterOver, brokenSetUpKnock } from '../players/mental.ts';
 import { type PlayerCondition, DEFAULT_PHYSICAL, drainForDelivery, heatDrainFactor, recover } from '../bowling/stamina.ts';
 import { type AiChoice, type BallMemory, type BowlingStrategy, type FieldChoice, type FielderSpot, BOWLING_STRATEGIES, chooseBall, setupTrapIndex, resolveField, withTargetArea, type TargetArea, type WicketSide } from '../bowling/strategies.ts';
@@ -74,6 +74,8 @@ export interface BallRecord {
   /** The batter at the other end when the ball was bowled. */
   nonStriker?: string;
   strikerHand: 'right' | 'left';
+  /** What sort of bowler it was, for the 3D view (missing on balls kept from older versions). */
+  bowlerStyle?: BowlerStyle;
   /** What the delivery is called for this bowler (e.g. "Googly"). */
   deliveryName: string;
   /** The bowler's state of mind after this ball. */
@@ -881,7 +883,7 @@ export function simulateOver(state: InningsState, seed: number, opts: OverOption
     concededOffBowler += total - (outcome.byes ?? 0);
     const label = `${s.overs}.${Math.min(6, legal + (outcome.legal ? 0 : 1))}`;
     const record: BallRecord = {
-      label, bowler: s.bowler.name, striker: striker.name, nonStriker: partner.name, strikerHand: striker.hand, choice, plan, delivery, shot, outcome,
+      label, bowler: s.bowler.name, striker: striker.name, nonStriker: partner.name, strikerHand: striker.hand, bowlerStyle: bowlerStyle(s.bowler), choice, plan, delivery, shot, outcome,
       deliveryName: deliveryLabel(choice.ball.type, s.bowler), rattled: s.bowlerCondition.rattled ?? 0, ...(light ? { light } : {}),
       commentary: '', energyAfter: s.bowlerCondition.energy, fielders,
     };

@@ -51,5 +51,9 @@ export function highlightTag(b: BallRecord): string {
   if (r) return `Review: ${b.outcome.wicket ? 'out' : 'not out'}`;
   if (b.outcome.wicket) return 'Wicket';
   if (b.outcome.boundary) return b.outcome.boundary === 6 ? 'Six' : 'Four';
-  return `${b.outcome.runs} run${b.outcome.runs === 1 ? '' : 's'}`;
+  const { runs, wide, noBall, byes, byeKind } = b.outcome;
+  if (wide) return 'Wide';
+  if (noBall) return 'No ball';
+  if (byes) return `${byes} ${byeKind}${byes === 1 ? '' : 's'}`;
+  return runs ? `${runs} run${runs === 1 ? '' : 's'}` : 'Dot ball';
 }

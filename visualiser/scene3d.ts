@@ -109,12 +109,14 @@ export interface Pose {
   kneel?: { foot: 'L' | 'R'; k: number };
   /** How far each heel is up (1 = right up on the toe; negative = toe up, landing on the heel). Default flat. */
   heelL?: number; heelR?: number;
+  /** Which way each foot points, when it's planted at an angle to the hips (default: with the hips). */
+  toeL?: V3; toeR?: V3;
 }
 
 /** A raised heel swings the ankle up and over the ball of the foot. */
 const HEEL_MAX = 0.95;
 const heelLift = (k: number, h: number) => (k > 0 ? { up: 0.14 * h * Math.sin(k * HEEL_MAX), on: 0.14 * h * (1 - Math.cos(k * HEEL_MAX)) } : { up: 0, on: 0 });
-const toeDir = (p: Pose, hipAcross: V3, sg: number) => (p.hips ?? p.fwd).clone().addScaledVector(hipAcross, sg * 0.18).setZ(0).normalize();
+const toeDir = (p: Pose, hipAcross: V3, sg: number) => (sg > 0 ? p.toeL : p.toeR)?.clone() ?? (p.hips ?? p.fwd).clone().addScaledVector(hipAcross, sg * 0.18).setZ(0).normalize();
 
 /** Turn from one horizontal direction to another the short way round, without shrinking through the middle. */
 export function turn(a: V3, b: V3, k: number): V3 {
@@ -137,6 +139,7 @@ export function mixPose(a: Pose, b: Pose, k: number): Pose {
     hips: a.hips || b.hips ? turn(a.hips ?? a.fwd, b.hips ?? b.fwd, q) : undefined,
     look: a.look || b.look ? turn(a.look ?? a.fwd, b.look ?? b.fwd, q) : undefined,
     heelL: mixN(a.heelL ?? 0, b.heelL ?? 0, q), heelR: mixN(a.heelR ?? 0, b.heelR ?? 0, q),
+    toeL: a.toeL && b.toeL ? turn(a.toeL, b.toeL, q) : a.toeL ?? b.toeL, toeR: a.toeR && b.toeR ? turn(a.toeR, b.toeR, q) : a.toeR ?? b.toeR,
     kneel: a.kneel ? { foot: a.kneel.foot, k: a.kneel.k * (1 - q) } : b.kneel ? { foot: b.kneel.foot, k: b.kneel.k * q } : undefined,
   };
 }
@@ -214,6 +217,9 @@ export function jointsOf(p: Pose, h: number): Joints {
     const heel = (sg > 0 ? p.heelL : p.heelR) ?? 0;
     if (heel > 0) { const r = heelLift(heel, h); ankle.addScaledVector(UP, r.up).addScaledVector(toeDir(p, hipAcross, sg), r.on); }
     const kneePole = hipFront.clone().addScaledVector(hipAcross, sg * 0.15);
+    // The knee follows the foot as much as the hip.
+    const toe = sg > 0 ? p.toeL : p.toeR;
+    if (toe) kneePole.add(toe);
     if (p.kneel && p.kneel.foot === (sg > 0 ? 'L' : 'R')) kneePole.addScaledVector(UP, -2.5 * p.kneel.k);
     const knee = bend(hip, ankle, 0.46 * h, 0.45 * h, kneePole);
     return { shoulder, elbow, wrist, hip, knee, ankle };
