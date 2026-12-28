@@ -2,11 +2,12 @@
 // The charts themselves are here and in charts.ts, plain SVG on the app's own surfaces;
 // every chart has its numbers in a table or labels beside it, and hover tips.
 import {
-  fuzzyCa, knowledge, sideOf, scoutBatter, oversText, BOWLER_STYLE_LABELS,
+  fuzzyCa, knowledge, sideOf, oversText, BOWLER_STYLE_LABELS,
   type Season, type Player, type PlayerSeasonStats, type ZoneCell, type ScoutNote,
 } from '../src/engine/index.ts';
 import { POS_TH, posTd } from './sorttable.ts';
 import { teamScore } from './scores.ts';
+import { batFileHtml, staffHtml } from './insightsui.ts';
 import {
   columns, esc, kindsPie, overviewOf, runSourceBars, scatter, scoreBands, sumKinds, wicketColumns, wicketMapSvg, SCORE_BANDS, type Dot,
 } from './charts.ts';
@@ -69,7 +70,7 @@ export function wireTips(root: HTMLElement) {
 /* ------------------------------------------------------------ charts */
 
 /** Horizontal bars, one hue, value labels at the bar ends, names on the left. */
-function hBars(rows: { label: string; value: number; text: string; tip: string; key?: string; faint?: boolean }[], opts: { title: string; width?: number }): string {
+export function hBars(rows: { label: string; value: number; text: string; tip: string; key?: string; faint?: boolean }[], opts: { title: string; width?: number }): string {
   if (!rows.length) return `<p class="muted">Nothing yet.</p>`;
   const W = opts.width ?? 520; const labelW = 150; const valW = 64; const rowH = 26; const barH = 16;
   const max = Math.max(...rows.map((r) => r.value), 1);
@@ -279,10 +280,9 @@ export function playerProfileHtml(season: Season, s: PlayerSeasonStats, inDialog
     <div class="tiles">${tile('Innings', String(b.inns))}${tile('Runs', String(b.runs))}${tile('Average', f1(b.average))}${tile('Strike rate', f0(b.strikeRate))}${tile('High score', `${b.high}${b.highNotOut ? '*' : ''}`)}${tile('100s / 50s', `${b.hundreds} / ${b.fifties}`)}</div>
     ${inningsChart(s)}
     <div class="grid2 tight">
-      <div><h4>How they get out</h4>${Object.keys(b.dismissals).length ? kindsPie(b.dismissals, 'Modes of dismissal', 'times out') : '<p class="muted small">Not out yet.</p>'}</div>
       <div><h4>Pace against spin</h4><table class="sheet"><thead><tr><th></th><th class="r">Balls</th><th class="r">Runs</th><th class="r">Outs</th><th class="r">Avg</th><th class="r">SR</th><th class="r">Beaten</th></tr></thead><tbody>${vsRow('pace')}${vsRow('spin')}</tbody></table>
-      <p class="muted small">"Beaten" counts plays and misses and edges.</p>
-      <h4>Where the runs came from</h4>${runSourceBars([{ label: s.name, bat: b }])}</div>
+      <p class="muted small">"Beaten" counts plays and misses and edges.</p></div>
+      <div><h4>Where the runs came from</h4>${runSourceBars([{ label: s.name, bat: b }])}</div>
     </div>
     <h4>Where they score <span class="muted">(numbers are runs per 100 balls, \u00d7 marks a dismissal; off side on the left)</span></h4>
     <div class="zones">${zoneMap(s, 'pace')}${zoneMap(s, 'spin')}</div>` : '';
@@ -291,12 +291,12 @@ export function playerProfileHtml(season: Season, s: PlayerSeasonStats, inDialog
     <div class="tiles">${tile('Overs', oversText(w.balls))}${tile('Wickets', String(w.wickets))}${tile('Average', f1(w.average))}${tile('Economy', f1(w.economy))}${tile('Strike rate', f1(w.strikeRate))}${tile('Best', w.best ? `${w.best.wickets}/${w.best.runs}` : '-')}</div>
     <div class="grid2 tight"><div><h4>How their wickets fell</h4>${Object.keys(w.kinds).length ? kindsPie(w.kinds, 'Wickets by mode') : '<p class="muted small">No wickets yet.</p>'}</div>
     <div><h4>Wickets, innings by innings</h4>${wicketColumns(s)}<table class="sheet"><thead><tr><th>Round</th><th class="r">Overs</th><th class="r">Figures</th></tr></thead><tbody>${w.innings.map((i) => `<tr><td>R${i.round} ${esc(i.opponent)}</td><td class="r">${oversText(i.balls)}</td><td class="r">${i.wickets}/${i.runs}</td></tr>`).join('')}</tbody></table></div></div>` : '';
-  const scouting = p && (b.inns || p.role.kind !== 'bowler') ? `<h3>Scouting report</h3>${scoutNotesHtml(scoutBatter(p, s))}` : '';
+  const staff = p && (b.inns || p.role.kind !== 'bowler') ? staffHtml(season, s.team, p) + batFileHtml(season, p) : '';
   const sub = `${esc(season.squads[s.team].name)}${p ? ` &middot; ${esc(p.role.label)} &middot; ${esc(handLabel(p))} &middot; age ${p.age}, CA ${s.team < 6 ? fuzzyCa(p, knowledge(season, s.team, p)).filter((x, i, a) => !i || x !== a[0]).join('\u2013') : p.ca}` : ''}`;
   const head = inDialog ? `<p class="kicker">${sub}</p>` : `<div class="bar between"><div><p class="kicker">${sub}</p><h2>${esc(s.name)}</h2></div><button id="closeProfile">Close</button></div>`;
   return `<div class="${inDialog ? 'profile-in' : 'card profile'}" id="${inDialog ? 'profileIn' : 'profile'}">${head}
     <p class="muted">${s.matches} match${s.matches === 1 ? '' : 'es'} this season.</p>
-    ${batting}${bowling}${scouting || ''}${!b.inns && !w.balls ? '<p class="muted">No games yet this season.</p>' : ''}</div>`;
+    ${batting}${bowling}${staff}${!b.inns && !w.balls ? '<p class="muted">No games yet this season.</p>' : ''}</div>`;
 }
 
 /** Wire the stats tab. `redraw` re-renders with the updated ui state. */

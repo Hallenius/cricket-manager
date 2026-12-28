@@ -519,6 +519,15 @@ export interface Dismissal {
   shot: string;
   /** Ball number in their innings. */
   ballsFaced: number;
+  // The rest is missing on scorecards from before it was kept.
+  /** Where it pitched: metres from the stumps, in pace terms (a spinner's length scaled up). -1 for a full toss. */
+  lengthM?: number;
+  /** Which way it moved off the straight, in the air and off the pitch together. Missing: it went on straight. */
+  move?: 'in' | 'away';
+  style?: BowlerStyle;
+  arm?: 'right' | 'left';
+  /** Where it was caught: the fielding position. */
+  at?: string;
 }
 
 export type BallLength = 'full' | 'good' | 'short';
@@ -543,6 +552,18 @@ export function ballZone(r: Pick<BallRecord, 'delivery' | 'strikerHand'>): { len
 }
 
 const STUMP_HALF = 0.1143;
+
+/** Sideways movement (m) that counts as the ball having done something. */
+const MOVED = 0.07;
+/** Where the wicket ball pitched and which way it moved, for the batter's file. */
+export function wicketBall(r: Pick<BallRecord, 'delivery' | 'strikerHand'>): Pick<Dismissal, 'lengthM' | 'move'> {
+  const d = r.delivery, b = d.bounces[0];
+  if (d.fullToss || !b) return { lengthM: -1 };
+  const slow = Math.min(1, Math.max(0.62, d.release.speedKph / 135));
+  const off = r.strikerHand === 'right' ? 1 : -1;
+  const across = off * (d.air.totalLateralM + Math.tan((b.deviationDeg * Math.PI) / 180) * Math.max(0, b.lengthFromStumpsM - 1.2));
+  return { lengthM: Math.round((10 * b.lengthFromStumpsM) / slow) / 10, ...(Math.abs(across) < MOVED ? {} : { move: across > 0 ? 'away' as const : 'in' as const }) };
+}
 
 
 /**
@@ -963,6 +984,8 @@ export function simulateOver(state: InningsState, seed: number, opts: OverOption
       outCard.dismissal = {
         kind: w.kind, bowler: w.kind === 'run out' ? undefined : s.bowler.name, bowling: z.spin ? 'spin' : 'pace',
         length: z.length, line: z.line, shot: shot.shot ?? (shot.contact === 'left alone' ? 'left' : 'no shot'), ballsFaced: outCard.balls,
+        ...(w.kind === 'run out' ? {} : { ...wicketBall(record), style: bowlerStyle(s.bowler), arm: s.bowler.arm }),
+        ...(w.kind === 'caught' && w.fielder ? { at: w.fielder } : {}),
       };
       outCard.out = w.kind === 'caught' ? `c ${by} b ${s.bowler.name}` : w.kind === 'caught behind' ? `c ${keeperName} b ${s.bowler.name}` : w.kind === 'stumped' ? `st ${keeperName} b ${s.bowler.name}` : w.kind === 'lbw' ? `lbw b ${s.bowler.name}` : w.kind === 'run out' ? `run out (${by})` : `b ${s.bowler.name}`;
     }

@@ -42,3 +42,21 @@ export function skillValue(s: ShotSkills | undefined, shot: ShotType): number | 
 
 /** All ten as a flat list, for ratings and CA. */
 export const allSkills = (s: ShotSkills): number[] => [...FRONT_FOOT_KEYS.map((k) => s.frontFoot[k]), ...BACK_FOOT_KEYS.map((k) => s.backFoot[k])];
+
+/**
+ * Soft spots. A shot well below the batter's own standard is one bowlers can
+ * go after: it goes wrong more often than its rating alone says, because the
+ * rest of their game doesn't cover for it. A batter who is equally good (or bad)
+ * at everything has none. Returns a multiplier on the error, 1 for no soft spot.
+ *
+ * Against quick short bowling a poor pull shows whatever they play: they are
+ * caught between hooking, fending and getting out of the way.
+ */
+export const SOFT_SPOT = { from: 1.5, perPoint: 0.13, most: 2, strong: 0.015 };
+export function softSpot(s: ShotSkills | undefined, shot: ShotType, quickShort = false): number {
+  const v = skillValue(s, shot);
+  if (!s || v === undefined) return 1;
+  const all = allSkills(s), own = all.reduce((a, b) => a + b, 0) / all.length;
+  const err = (gap: number) => (gap < 0 ? Math.min(SOFT_SPOT.most, 1 + SOFT_SPOT.perPoint * Math.max(0, -gap - SOFT_SPOT.from)) : 1 - SOFT_SPOT.strong * Math.min(6, gap));
+  return quickShort ? Math.max(err(v - own), err(s.backFoot.pull - own)) : err(v - own);
+}

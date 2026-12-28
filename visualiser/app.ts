@@ -9,13 +9,14 @@ import { mountPlanner } from './planner.ts';
 import { POS_TH, posCell, posTd, watchTables } from './sorttable.ts';
 import { devNews, type DevNews } from './devnews.ts';
 import { positionsHtml, prefersLine } from './positionui.ts';
+import { batFileHtml, coachCardHtml, planCardHtml, staffHtml, viewsHtml } from './insightsui.ts';
 import { statsHtml, wireStats, scoutNotesHtml, playerProfileHtml, openPlayerDialog, handLabel, type StatsUi } from './stats.ts';
 import {
   ensureClub, startOffSeason, nextWeek, closeWindow, windowOpen, teamOf, FULLY_KNOWN, WINDOW_WEEKS,
   STATES, GROUNDS, newSeason, setupFor, tossFor, callToss, aiTossCall, tossDecision, aiXI, lastSide, matchDayLineup, keepSide, startFixture, resultFrom, recordResult, table, involves, simulateFixture,
   type DayNight, clockText, ensurePinkRound, describePitch, describeWeather, pickXI, teamFromXI, defaultOrder, spinnersFor, battingRating, bowlingRating, playNextOver,
   giveTactical, pickUmpires, generateFiveAside, newMatch, PITCH_PRESETS, DEFAULT_WEATHER, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS, FIELDING_KEYS, FIELDING_LABELS,
-  seasonStats, scoutBatter, scoutBowler, statKey, keeperOf, isTailEnder, fitsAttack, strategiesForAttack, fieldsForAttack, ATTACK_LABELS, BOWLING_STRATEGIES, renameOldPlans,
+  seasonStats, scoutBowler, scoutingPlan, withSuggestions, statKey, keeperOf, isTailEnder, fitsAttack, strategiesForAttack, fieldsForAttack, ATTACK_LABELS, BOWLING_STRATEGIES, renameOldPlans,
   type PreMatchPlans, type BatterPlan, type AttackType, type FieldName,
   ensureSeasonDev, nextSeason, paRange, personalityLabel, careerBatAvg, careerBowlAvg, lastFiveBat, lastFiveBowl, teachTrait, clashes, stanceOf, autoDiscipline, getAttr, disciplinesFor, disciplineAttrs, allAttrKeys,
   DISCIPLINE_LABELS, TRAITS, type Discipline, type TraitId,
@@ -768,6 +769,7 @@ function coachesHtml(s: Season): string {
       <p class="muted small">A coach speeds up growth of every attribute in their area, and their specialty again for players training it, through their training discipline or individual focus. The more skilled the coach, the bigger the boost, and skill grows a little every season. One coach per area.</p>
       <p class="small">Your coaches and scouts cost <b>${money(staffWages(s))}</b> in wages at the end of this season. Contracts last ${STAFF_YEARS} seasons.</p>${note}
       <div class="slots">${Array.from({ length: MAX_COACH_SLOTS }, (_, i) => slot(i)).join('')}</div></div>
+    ${coachCardHtml(s)}
     <div class="card"><h2>Retired this off-season</h2>
       ${cand.length ? `<p class="muted small">Players who retired at the end of last season, your own club first. Your own take the minimum wage of ${money(MIN_STAFF_WAGE)} if they fancy the job. The rest name their price. Offers lapse when this season ends.</p>
       <table class="sheet coachcands" data-sorts="coaches"><thead><tr><th>Name</th>${POS_TH}<th>Club</th><th class="r" data-dir="asc">Age</th><th class="r" data-name="Coaching skill">Skill</th><th>Specialty</th><th>Personality</th><th></th></tr></thead><tbody>${cand.map(row).join('')}</tbody></table>`
@@ -1098,6 +1100,17 @@ function devPanel(s: Season, p: Player, editable: boolean, scouted = false, know
   </div>`;
 }
 const getAttrVal = (p: Player, key: string) => getAttr(p, key);
+// The coach's suggestions turn up on several screens, the player pop-up included.
+document.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest?.<HTMLButtonElement>('[data-setfocus]');
+  if (!b || !save) return;
+  const [id, focus] = b.dataset.setfocus!.split('|');
+  updateMine(id, (p) => ({ ...p, dev: { ...p.dev!, training: { ...p.dev!.training, focus } } }));
+  const y = window.scrollY;
+  if (screen === hub) { hub(); window.scrollTo(0, y); }
+  // The pop-up isn't redrawn with the page.
+  if (b.isConnected) { b.disabled = true; b.textContent = 'In training'; }
+});
 /** Change a player of the managed squad or its second XI. */
 function updateMine(id: string, fn: (p: Player) => Player) {
   if (!save) return;
@@ -1172,7 +1185,7 @@ function squadHtml(s: Season): string {
       return `<tr><td><button class="pl" data-pl="${p.id}" aria-expanded="${openPlayer === p.id}">${esc(displayName(p))}</button>${p.id === sq.captainId ? ` <span class="capt" title="Captain">${icon('captain', 'Captain').replace('class="ic"', 'class="ic solo"')}</span>` : ''}<span class="role">${esc(p.role.label)}</span><span class="role">In the field: ${esc(p.role.fielding.toLowerCase())}</span>${d?.traits.length ? `<span class="role traits">${d.traits.map((t) => esc(TRAITS[t].label)).join(' &middot; ')}</span>` : ''}</td>
       ${posTd(p)}<td>${kindLabel[p.role.kind]}</td><td>${esc(handLabel(p))}</td><td class="r">${p.age}</td><td class="r">${battingRating(p).toFixed(1)}</td><td class="r">${bowlingRating(p).toFixed(1)}</td><td class="r"><b>${p.ca}</b>${delta ? `<span class="${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '\u25B2' : '\u25BC'}${Math.abs(delta)}</span>` : ''}</td>
       <td class="r">${lo === hi ? lo : `${lo}-${hi}`}</td><td class="r"><span class="${band(p.form)}">${p.form}</span></td><td data-v="${moraleOf(s, p.id)}">${moraleTag(s, p)}</td><td class="small" data-v="${injuryToday(s, p.id) ? 100 : nextUp ? riskReport(s, nextUp, p).chance : 0}">${fitnessTag(s, nextUp, p)}</td><td class="small">${esc(train)}${d?.training.focus ? `<br><span class="muted">Focus: ${esc(attrLabel(p, d.training.focus))}</span>` : ''}${d?.learning ? `<br><span class="muted">Learning: ${esc(TRAITS[d.learning.trait].label.toLowerCase())}</span>` : ''}</td></tr>
-      ${openPlayer === p.id ? `<tr><td colspan="13">${isAus(s) ? '' : sendHtml(s, p)}${devPanel(s, p, !isAus(s))}${playerDetail(p)}</td></tr>` : ''}`;
+      ${openPlayer === p.id ? `<tr><td colspan="13">${isAus(s) ? '' : sendHtml(s, p)}${devPanel(s, p, !isAus(s))}${p.role.kind !== 'bowler' ? staffHtml(s, s.managed, p) : ''}${batFileHtml(s, p)}${playerDetail(p)}</td></tr>` : ''}`;
     }).join('')}
     </tbody></table></div></div>`;
 }
@@ -1182,13 +1195,13 @@ function seasonPlayerHtml(s: Season, squad: number, name: string): string | null
   // -1: a free agent.
   const p = squad < 0 ? s.market?.freeAgents.find((x) => x.player.name === name)?.player : squadOf(s, squad)?.players.find((q) => q.name === name) ?? s.second?.sides[squad]?.players.find((q) => q.name === name);
   if (!p) return null;
-  if (squad < 0) { const know = knowOf(s, -1, p); return `${contractLine(s, -1, p)}${devPanel(s, p, false, true, know)}<details class="allattrs" open><summary>All attributes</summary>${playerDetail(p, know)}</details>`; }
+  if (squad < 0) { const know = knowOf(s, -1, p); return `${contractLine(s, -1, p)}${devPanel(s, p, false, true, know)}${batFileHtml(s, p)}<details class="allattrs" open><summary>All attributes</summary>${playerDetail(p, know)}</details>`; }
   const view = isNation(squad) ? testView(s) : s;
   const st = seasonStats(view).get(statKey(squad, name));
   const scout = p.role.kind !== 'bowler' || (st?.bat.inns ?? 0) > 0;
   const prof = st ? playerProfileHtml(view, st, true) : '';
-  // The profile carries the scouting report when there are stats; otherwise show it on its own.
-  const extra = !st && scout ? `<h3>Scouting report</h3>${scoutNotesHtml(scoutBatter(p, undefined))}` : '';
+  // The profile carries the dismissals and the staff's view when there are stats; otherwise show them on their own.
+  const extra = !st && scout ? staffHtml(view, squad, p) + batFileHtml(view, p) : '';
   const know = knowOf(s, squad, p);
   return `${contractLine(s, squad, p)}${devPanel(s, p, false, squad !== s.managed, know)}${prof}${extra}<details class="allattrs"><summary>All attributes</summary>${playerDetail(p, know)}</details>`;
 }
@@ -1332,14 +1345,17 @@ function matchDay() {
   const oppBatters = oppOrder.filter((p) => !isTailEnder(p, oppXI));
   const oppTail = oppOrder.filter((p) => isTailEnder(p, oppXI));
   const planned = [...oppBatters.filter((p) => describeBatterPlan(plans.batters[p.name])), ...(describeBatterPlan(plans.tail) ? [null] : [])].length;
+  const teamPlan = mdTab === 'plans' ? scoutingPlan(s, oppIdx, oppBatters, xiPlayers, setup.pitch) : undefined;
+  const samePlan = (a: BatterPlan | undefined, b: BatterPlan) => !!a && a.attack === b.attack && a.strategy === b.strategy && a.field === b.field;
   const plansTab = `
   <div class="wrap"><div class="card"><h2>${icon('eye')}Plans for the ${esc(nameOf(oppIdx))} batters</h2>
-    <p class="muted">Their batters in order, from this season's record and our scouts (season stats: innings, runs, average). Under each, you can set how to go after them when you bowl: the type of bowling to bring on when they're on strike, the plan for those bowlers, and the field. All of it is optional. Anything you order during the match overrides these, and you can switch them off in the match centre.</p>
+    <p class="muted">Their batters in order (season stats: innings, runs, average). Tap a name to see how they\u2019ve been getting out. Under each, you can set how to go after them when you bowl: the type of bowling to bring on when they're on strike, the plan for those bowlers, and the field. All of it is optional. Anything you order during the match overrides these, and you can switch them off in the match centre.</p>
+    ${planCardHtml(s, teamPlan, (n) => samePlan(plans.batters[n], teamPlan![n].plan))}
     <div class="bar"><button id="clearPlans" ${planned ? '' : 'disabled'}>Clear all plans</button></div>
     <div class="scoutgrid">${oppBatters.map((p) => {
       const st = oppStats.get(statKey(oppIdx, p.name));
       const line = st && st.bat.inns ? `${st.bat.inns} inns, ${st.bat.runs} runs, avg ${st.bat.average === null ? '-' : st.bat.average.toFixed(1)}` : 'No innings yet';
-      return `<div class="scoutcard"><h3><button class="pl pi" data-pi="${oppIdx}|${p.id}">${esc(displayName(p))}</button> <span class="muted">${esc(handLabel(p))}</span></h3><p class="muted small">${esc(p.role.label)} &middot; ${line}</p>${scoutNotesHtml(scoutBatter(p, st))}
+      return `<div class="scoutcard"><h3><button class="pl pi" data-pi="${oppIdx}|${p.id}">${esc(displayName(p))}</button> <span class="muted">${esc(handLabel(p))}</span></h3><p class="muted small">${esc(p.role.label)} &middot; ${line}</p>${viewsHtml(s, oppIdx, p)}
         ${planEditor(p.name, `Your plan for ${p.name}`, plans.batters[p.name] ?? {}, xiPlayers)}</div>`;
     }).join('')}
       <div class="scoutcard"><h3>The tail</h3><p class="muted small">${oppTail.length ? oppTail.map((p) => `<button class="pl pi" data-pi="${oppIdx}|${p.id}">${esc(displayName(p))}</button>`).join(', ') : 'No specialist bowlers in their XI'}</p>
@@ -1400,6 +1416,15 @@ function matchDay() {
   wirePress(matchDay);
   root().querySelectorAll('[data-mdtab]').forEach((b) => b.addEventListener('click', () => { mdTab = b.getAttribute('data-mdtab') as typeof mdTab; matchDay(); }));
   $('clearPlans')?.addEventListener('click', () => { save!.plans = { fixtureId: f.id, plans: { batters: {} } }; persist(); matchDay(); });
+  const useSuggested = (names?: string[]) => {
+    save!.plans = { fixtureId: f.id, plans: withSuggestions(plans, teamPlan!, names) };
+    persist();
+    const y = window.scrollY;
+    matchDay();
+    window.scrollTo(0, y);
+  };
+  $('usePlan')?.addEventListener('click', () => useSuggested());
+  root().querySelectorAll<HTMLElement>('[data-useplan]').forEach((b) => b.addEventListener('click', () => useSuggested([b.dataset.useplan!])));
   root().querySelectorAll('[data-pa],[data-ps],[data-pf]').forEach((el) => el.addEventListener('change', () => {
     const sel = el as HTMLSelectElement;
     const key = sel.dataset.pa ?? sel.dataset.ps ?? sel.dataset.pf!;

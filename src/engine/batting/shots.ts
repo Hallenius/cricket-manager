@@ -1,7 +1,7 @@
 import { type Feet, stuckChance, triggerOf } from './footwork.ts';
 import { creaseError, grounded, guardError } from './styles.ts';
 import { BALL, BATTER_POPPING_X, BATTER_STUMPS_X, PITCH } from '../physics/constants.ts';
-import { type ShotSkills, skillValue } from './skills.ts';
+import { type ShotSkills, skillValue, softSpot } from './skills.ts';
 import type { DeliveryResult, MatchConditions, Sample, State } from '../physics/delivery.ts';
 import { type Rope, ROUND_ROPE, insideRope } from '../match/rope.ts';
 import { type FlightSample, flyFrom, outfieldSurface } from '../physics/flight.ts';
@@ -984,9 +984,14 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const slow = clamp(delivery.release.speedKph / 135, 0.62, 1);
   if (tpl.family !== 'none' && !charge && !opts.shot && !opts.perfect && seen.exact.lengthM >= 2
     && step.next() < stuckChance(batter, feet.trigger, seen.exact.lengthM / slow, delivery.release.speedKph, tpl.frontFoot, spin ? 0 : opts.weightBack)) feet.stuck = true;
+  // A shot well below their own standard is one bowlers can go after. The quick short ball finds out a poor
+  // puller whatever they play: the hook goes up in the air, and the fend pops off the glove.
+  const quickShort = !spin && seen.exact.lengthM > 8.5 && delivery.release.speedKph > 120;
+  const soft = opts.perfect ? 1 : softSpot(batter.shots, shot, quickShort);
+  const hurried = quickShort ? Math.max(0, soft - 1) : 0;
   // Pulling or hooking in the air: an attacking batter takes on the man in the deep rather than rolling the wrists.
   const pullUp = (shot === 'pull' || shot === 'hook') && !opts.shot && !opts.perfect
-    && judge.next() < (0.06 + 0.5 * clamp(level - 0.4, 0, 1) + 0.1 * clamp((batter.power - 10) / 8, 0, 1)) * (keepsDown ? 0.3 : 1)
+    && judge.next() < (0.06 + 0.5 * clamp(level - 0.4, 0, 1) + 0.1 * clamp((batter.power - 10) / 8, 0, 1) + 0.5 * hurried) * (keepsDown ? 0.3 : 1)
     ? lerp(10, 24, judge.next()) : 0;
 
   const empty = (contact: ContactType, contactPoint: Vec3 | null = null): ShotResult => ({
@@ -1082,7 +1087,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const guard = guardError(opts.guard ?? 0, tpl.family === 'defence', level);
   // Reaching for it with the feet stuck, or on the charge and not to the pitch of it.
   const feetErr = feet.stuck ? 1.7 : feet.early ? 1.6 : 0.95;
-  const errMult = guard * creaseErr * feetErr * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
+  const errMult = guard * creaseErr * feetErr * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * soft * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
   const cSd = contactSdCm(batter) * errMult * padFactor * straightRisk * (1 + 0.5 * pinned);
   const noise = opts.perfect ? 0 : 1;
   // Unseen movement left after late adjustment. Small late movement is handled
@@ -1118,7 +1123,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   // Blocks: the face goes square to the ball's path, angled down (or, for a fend, a little up).
   const back = shotAngles(scale(pred.v, -1), off);
   const aim = tpl.family === 'defence'
-    ? { faceAzimuthDeg: back.azimuthDeg + 0.3 * tpl.azimuthDeg, faceTiltDeg: -back.launchDeg - 0.6 * tpl.launchDeg }
+    ? { faceAzimuthDeg: back.azimuthDeg + 0.3 * tpl.azimuthDeg, faceTiltDeg: -back.launchDeg - 0.6 * tpl.launchDeg + 14 * hurried * (actual.p.z > 0.9 ? 1 : 0) }
     : aimFace(pred.v, actual.omega, batSpeed, targetAz, tpl.launchDeg + pullUp - rolled, off, PP);
   const turn = targetAz < -60 ? -1 : 1; // leg-side shots open the other way when late
   const phi = aim.faceAzimuthDeg + turn * P.faceTurnDegPerMs * timingMs; // late = squarer on the off side

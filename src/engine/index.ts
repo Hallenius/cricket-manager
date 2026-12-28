@@ -65,3 +65,5 @@ export * from './tournament/club.ts';
 export * from './tournament/media.ts';
 export * from './tournament/records.ts';
 export * from './tournament/news.ts';
+export * from './tournament/batlog.ts';
+export * from './tournament/insights.ts';
