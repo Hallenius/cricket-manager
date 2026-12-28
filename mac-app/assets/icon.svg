@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7d57"/><stop offset="1" stop-color="#133322"/></linearGradient>
+    <radialGradient id="b" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#f0525a"/><stop offset=".45" stop-color="#c81a26"/><stop offset="1" stop-color="#5e0a12"/></radialGradient>
+    <clipPath id="c"><circle cx="512" cy="512" r="270"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#g)"/>
+  <ellipse cx="512" cy="806" rx="210" ry="26" fill="#000" opacity=".28"/>
+  <circle cx="512" cy="512" r="270" fill="url(#b)"/>
+  <g clip-path="url(#c)" fill="none" stroke="#f6e9d2" stroke-linecap="round" transform="rotate(24 512 512)">
+    <path d="M484 230Q440 512 484 794M540 230Q584 512 540 794" stroke-width="9"/>
+    <path d="M446 230Q392 512 446 794M578 230Q632 512 578 794" stroke-width="20" stroke-dasharray="3 32"/>
+  </g>
+</svg>
