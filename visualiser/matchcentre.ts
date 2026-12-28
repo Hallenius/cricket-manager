@@ -1771,7 +1771,9 @@ function syncGraphic() {
   if (!replay || !tvBall) return;
   const over = replay.time >= replay.end - 1e-3;
   if (!over) tvOff = false;
-  const want = tvPick ?? (tvAuto && over && !tvOff ? 'auto' : '');
+  // Watching an over live, only the big moments get one: a graphic after every dot ball would slow it down.
+  const quiet = !!liveShow?.over && !isHighlight(tvBall.ball, 'big');
+  const want = tvPick ?? (tvAuto && over && !tvOff && !quiet ? 'auto' : '');
   const key = want && `${want}|${tvBall.innings}|${tvBall.ball.label}|${!show || show.revealed}`;
   if (key === tvShown) return;
   tvShown = key;
@@ -2071,7 +2073,7 @@ const TEMPLATE = `
   </div>
   <div class="bar rptvbar"><span class="lbl">Graphics</span>
     <span class="seg" id="rpTvBtns" role="group" aria-label="Show a graphic">${Object.entries(GRAPHICS).map(([k, l]) => `<button data-tv="${k}" aria-pressed="false">${l}</button>`).join('')}</span>
-    <label class="switch" title="Bring up the graphic that suits the ball when its replay ends"><input type="checkbox" role="switch" id="rpTvAuto"><span>Show after each ball</span></label>
+    <label class="switch" title="Bring up the graphic that suits the ball when its replay ends"><input type="checkbox" role="switch" id="rpTvAuto"><span>Show automatically</span></label>
     <span class="note" id="rpTvNone" hidden>No graphics for this ball: it was bowled before the game kept the data for them.</span>
   </div>
 </dialog>`;

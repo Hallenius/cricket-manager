@@ -447,7 +447,7 @@ A season's scorecards go when the next one starts, so `closeBook(season)` folds 
 ## TV graphics
 
 - **Over any replay:** a wagon wheel for the batter, a pitch map for the bowler (to batters of that hand) and the innings' partnerships, in the score bar's colours. Each shows things as they stood at that ball. The three buttons under the replay put one up at any time; press it again to take it down.
-- **Show after each ball** (on by default, remembered) brings up the one that suits: the wagon wheel for runs, the pitch map for a wicket, or partnerships for a run-out or a broken stand of 30 or more. In highlights the clip holds a little longer so it can be read, and it never counts a ball before the clip has got to the moment.
+- **Show automatically** (on by default, remembered) brings up the one that suits: the wagon wheel for runs, the pitch map for a wicket, or partnerships for a run-out or a broken stand of 30 or more. When an over is watched live, only boundaries, wickets and reviews get one. In highlights the clip holds a little longer so it can be read, and it never counts a ball before the clip has got to the moment.
 - `src/engine/match/track.ts` keeps every ball of a watched match in about 45 bytes (roughly 100 KB for four days), so the graphics survive closing the game. A match already in progress starts counting from the next over, and the graphic says so. `visualiser/tvgraphics.ts` draws them.
 
 ## Replay figures
