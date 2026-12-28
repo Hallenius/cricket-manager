@@ -63,3 +63,4 @@ export * from './tournament/second.ts';
 export * from './tournament/club.ts';
 export * from './tournament/media.ts';
 export * from './tournament/records.ts';
+export * from './tournament/news.ts';

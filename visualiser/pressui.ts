@@ -2,8 +2,8 @@
 // itself, the Media tab, and how morale is shown on a player.
 import { icon } from './icons.ts';
 import {
-  answerPress, closePress, displayName, leagueHeadlines, mediaOf, moraleOf, moraleWord, openPress, personalityLabel, pressAt, pressDue, respectWord, coachRespect, managerResults, sendAssistant, sideOf, squadMorale, squadOf,
-  type Conference, type Player, type Question, type Reaction, type Season,
+  answerPress, closePress, displayName, matchRecaps, newsItems, transferRumours, mediaOf, moraleOf, moraleWord, openPress, personalityLabel, pressAt, pressDue, respectWord, coachRespect, managerResults, sendAssistant, sideOf, squadMorale, squadOf,
+  type Conference, type Recap, type RumourKind, type Player, type Question, type Reaction, type Season,
 } from '../src/engine/index.ts';
 
 const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -110,11 +110,24 @@ export function wirePressCard(el: ParentNode, h: { season(): Season; save(s: Sea
   el.querySelectorAll('[data-pressaway]').forEach((b) => b.addEventListener('click', () => { h.save(sendAssistant(h.season())); h.redraw(); }));
 }
 
-/** The Media tab: who is waiting, your headlines, the league's, and how the squad feels. */
+const RUMOUR: Record<RumourKind, [string, string]> = {
+  offer: ['Offer made', 'There is a real offer on the table'], talk: ['Paper talk', 'A fair reading of the contract and the games they\u2019ve had'], gossip: ['Gossip', 'Don\u2019t bet on it'],
+};
+const recapHtml = (r: Recap) => `<li${r.yours ? ' class="yours"' : ''}><b>${esc(r.headline)}</b><span class="muted small">${esc(r.title)}</span><p>${esc(r.text)}</p>${r.star ? `<p class="small"><span class="muted">Best player:</span> ${esc(r.star)}</p>` : ''}${r.yours ? `<button class="linkish small" data-report="${esc(r.fixture)}">Match report</button>` : ''}</li>`;
+
+/** Match recaps, transfer talk and other news. There whether or not the manager talks to the press. */
+function newsHtml(s: Season): string {
+  const [latest, ...older] = matchRecaps(s), rumours = transferRumours(s), news = newsItems(s);
+  return `<div class="grid2 snug"><div class="card"><h2>${icon('flag')}Match recaps</h2>${latest ? `<h3>${esc(latest.title)}</h3><ul class="plain headlines recaps">${latest.recaps.map(recapHtml).join('')}</ul>
+      ${older.map((g) => `<details class="older"><summary>${esc(g.title)}</summary><ul class="plain headlines recaps">${g.recaps.map(recapHtml).join('')}</ul></details>`).join('')}` : '<p class="muted">No matches played yet this season.</p>'}</div>
+  <div><div class="card"><h2>${icon('speech')}In the news</h2>${news.length ? `<ul class="plain headlines">${news.map((n) => `<li><b>${esc(n.headline)}</b><span class="small">${esc(n.text)}</span></li>`).join('')}</ul>` : '<p class="muted">A quiet day.</p>'}</div>
+    ${s.market ? `<div class="card"><h2>${icon('swap')}Transfer rumours</h2>${rumours.length ? `<ul class="plain headlines">${rumours.map((r) => `<li><span class="rumour ${r.kind}" title="${RUMOUR[r.kind][1]}">${RUMOUR[r.kind][0]}</span>${r.yours ? '<span class="rumour yours">Your player</span>' : ''}<p>${esc(r.text)}</p></li>`).join('')}</ul>` : '<p class="muted">Nobody is talking at the moment.</p>'}</div>` : ''}</div></div>`;
+}
+
+/** The Media tab: who is waiting, your headlines, the news, and how the squad feels. */
 export function mediaHtml(s: Season, live: boolean): string {
   const m = mediaOf(s), players = squadOf(s, s.managed).players;
   const mine = m.past.filter((c) => c.headline).reverse();
-  const league = leagueHeadlines(s);
   const moved = players.map((p) => ({ p, v: moraleOf(s, p.id) })).filter((x) => Math.abs(x.v) >= 0.15).sort((a, b) => b.v - a.v);
   const all = squadMood(s);
   const list = (xs: typeof moved) => `<ul class="plain">${xs.map(({ p }) => `<li><button class="pl" data-presspl="${esc(p.id)}">${esc(displayName(p))}</button> ${moraleTag(s, p)}</li>`).join('')}</ul>`;
@@ -125,6 +138,6 @@ export function mediaHtml(s: Season, live: boolean): string {
       <details><summary>What you said</summary>${c.questions.map((q) => `<p class="small"><span class="muted">${esc(q.text)}</span><br>\u201C${esc(q.answers[q.chosen!].text)}\u201D</p>`).join('')}</details></li>`).join('')}</ul>` : '<p class="muted">You haven\u2019t made the papers yet.</p>'}</div>
   <div><div class="card"><h2>${icon('users')}The dressing room</h2><p>Squad morale: <span class="mood ${all.tone}">${all.label}</span></p><p>${esc(respectWord(standing))}.</p>
       ${happy.length ? `<h3>In good spirits</h3>${list(happy.slice(0, 6))}` : ''}${low.length ? `<h3>Not happy</h3>${list(low.slice(0, 6))}` : ''}
-      <p class="muted small">What you say in press conferences and team talks changes how players feel. A happy player starts a match in better form, by up to two points, and bowlers start surer of themselves. An unhappy one goes the other way. It settles back after each match. Determined and ambitious players can take a public challenge; others take it badly.</p></div>
-    <div class="card"><h2>${icon('flag')}Around the league</h2>${league.length ? `<ul class="plain headlines">${league.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : '<p class="muted">No matches played yet.</p>'}</div></div></div>`;
+      <p class="muted small">What you say in press conferences and team talks changes how players feel. A happy player starts a match in better form, by up to two points, and bowlers start surer of themselves. An unhappy one goes the other way. It settles back after each match. Determined and ambitious players can take a public challenge; others take it badly.</p></div></div></div>
+  ${newsHtml(s)}`;
 }

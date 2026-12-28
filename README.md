@@ -517,7 +517,14 @@ Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback 
 - **Morale** (-1 to 1, the manager's squad only) moves only through answers and team talks. In `startFixture` it adds up to 2 points of form either way (`moraleForm`) and up to 0.06 to a bowler's starting confidence. A quarter of it goes after each match, and most of it over the winter. In 58 pairs of simulated matches, a whole squad at 1 rather than -1 made about two more runs a wicket, with no clear change in bowling or in matches won.
 - **Standing:** answers add up to 0.15 either way to `MatchState.respect`, so they change who listens to messages from the dressing room.
 - **A promise:** tipping your side to win before a match gives everyone a lift or a knock when the result comes in, and the press bring it up.
-- **Media tab:** your headlines, how the squad feels, and the latest round's stories (`leagueHeadlines`, worked out from the scorecards, not saved).
+- **Media tab:** your headlines, how the squad feels, and the news.
+
+## The news (`src/engine/tournament/news.ts`, shown in the Media tab by `pressui.ts`)
+
+- It's there whether or not the manager talks to the press. All of it is worked out from the season as it stands: nothing is saved, and nothing in it changes the game. The seed only picks the wording and who the gossip is about.
+- **Match recaps** (`matchRecaps`): a headline, a short story and the best player for every match, a round at a time, from the scorecards.
+- **Transfer rumours** (`transferRumours`), each with a label. *Offer made*: a rival really has an offer in (the money stays private). *Paper talk*: a player in a final season who isn't playing, or who nobody has offered a deal. *Gossip*: made up, about a player who is under contract for longer.
+- **In the news** (`newsItems`): the table and winning runs, leading run scorers and wicket-takers, Tests and Australia's squad, injuries from the latest round, a second XI youngster in form, and in the off-season who has signed where. Before round one, who is tipped to win.
 
 ## Session rust and milestones
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  AUS_TEAM, aiXI, answerPress, nextStep, takeAustraliaJob, closePress, createRng, deriveSeed, leagueHeadlines, managerResults, coachRespect, mediaOf, moraleOf, moraleWord, newSeason, nextSeason, openPress, pressAt, pressDue, reactionOf, recordResult, sendAssistant, squadOf, startFixture, tossFor,
+  AUS_TEAM, aiXI, answerPress, nextStep, takeAustraliaJob, closePress, createRng, deriveSeed, managerResults, coachRespect, mediaOf, moraleOf, moraleWord, newSeason, nextSeason, openPress, pressAt, pressDue, reactionOf, recordResult, sendAssistant, squadOf, startFixture, tossFor,
   type Fixture, type FixtureResult, type Player, type Season, type Tone,
 } from '../src/engine/index.ts';
 
@@ -150,11 +150,7 @@ describe('what the players make of it', () => {
     assert.ok(n.media!.past.length > 0);
     assert.ok(Math.abs(n.media!.standing) <= Math.abs(s.media!.standing));
   });
-  it('words for morale, and the league\u2019s headlines', () => {
+  it('words for morale', () => {
     assert.deepEqual([1, 0.2, 0, -0.2, -1].map((m) => moraleWord(m).label), ['Buzzing', 'Happy', 'Steady', 'Unsettled', 'Unhappy']);
-    const s = newSeason(5, 2);
-    assert.deepEqual(leagueHeadlines(s), []);
-    const h = leagueHeadlines(round(s));
-    assert.ok(h.length > 0 && h.length <= 7);
   });
 });

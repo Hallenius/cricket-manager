@@ -565,22 +565,3 @@ export function rolloverMedia(s: Season): Media {
   const m = mediaOf(s);
   return { team: m.team, morale: Object.fromEntries(Object.entries(m.morale).map(([k, v]) => [k, round3(v * 0.3)]).filter(([, v]) => Math.abs(v as number) >= 0.01)), standing: round3(m.standing * 0.5), past: m.past };
 }
-
-/** The stories from the latest matches in the league (or the manager's last Test): hundreds, hauls and results, biggest first. */
-export function leagueHeadlines(s: Season): { text: string; fixture: string }[] {
-  const done = s.fixtures.filter((f) => f.result);
-  const round = Math.max(0, ...done.map((f) => f.round));
-  const test = s.managed === AUS_TEAM ? played(s).slice(-1) : [];
-  const out: { text: string; fixture: string; size: number }[] = [];
-  for (const f of [...done.filter((x) => x.round === round), ...test]) {
-    const r = f.result!, team = (i: number) => sideOf([f.home, f.away][i]).name;
-    // Best innings and best bowling of the match.
-    for (const inn of r.innings) {
-      for (const [n, c] of Object.entries(inn.card)) if (c.runs >= 100) out.push({ fixture: f.id, size: c.runs, text: c.runs >= 200 ? `${n} piles up ${c.runs} for ${team(inn.battingTeam)}` : `${n} makes ${c.runs}${c.out ? '' : ' not out'} for ${team(inn.battingTeam)}` });
-      for (const [n, b] of Object.entries(inn.figures)) if (b.wickets >= 5) out.push({ fixture: f.id, size: 60 + 18 * b.wickets, text: `${n} takes ${b.wickets}/${b.runs} against ${team(inn.battingTeam)}` });
-    }
-    if (r.winner >= 0) out.push({ fixture: f.id, size: { big: 150, close: 160, clear: 90 }[margin(r)], text: { big: `${team(r.winner)} thrash ${team(1 - r.winner)}`, close: `${team(r.winner)} edge out ${team(1 - r.winner)} in a thriller`, clear: `${team(r.winner)} too good for ${team(1 - r.winner)}` }[margin(r)] });
-    else out.push({ fixture: f.id, size: r.tie ? 400 : 60, text: r.tie ? `${team(0)} and ${team(1)} tie!` : `${team(0)} and ${team(1)} share the honours` });
-  }
-  return out.sort((x, y) => y.size - x.size).slice(0, 7).map(({ text, fixture }) => ({ text, fixture }));
-}
