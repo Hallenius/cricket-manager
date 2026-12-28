@@ -8,6 +8,7 @@ import { createReplay, Replay3D, CAMERA_LABELS, type CameraName } from './replay
 import type { ReplayView } from './replaytimeline.ts';
 import { setSound, soundSettings } from './replaysound.ts';
 import { type Highlight, type HighlightLevel, type ReelSpan, highlightAt, highlightTag, isHighlight, pickReel } from './highlights.ts';
+import { GRAPHICS, RUN_COLOURS, graphicContext, graphicFor, graphicHtml, type Graphic } from './tvgraphics.ts';
 import { icon } from './icons.ts';
 import { fallText, scoreOrder, scoresIn, setScoreOrder, teamScore, teamScoreFor } from './scores.ts';
 import { POS_TH, posTd } from './sorttable.ts';
@@ -82,7 +83,6 @@ let pending: { next: MatchState; shown: number; opts: NextOverOptions; changes: 
 let batOrders = newBat();
 let bowlOrders = newBowl();
 let busy = false;
-let watchTimer = 0;
 let scTab = 0;
 let open = new Set<string>();
 /** Every ball shown so far, for the wagon wheel. */
@@ -98,7 +98,7 @@ const markSession = (s: MatchState): SessionMark => ({ matchOvers: s.matchOvers,
 
 /** After play stops at a break (lunch, tea, stumps), show what happened in the session. */
 function maybeSessionSplash() {
-  if (busy || pending || watchTimer || match.format.inningsPerSide !== 2) return;
+  if (busy || pending || match.format.inningsPerSide !== 2) return;
   if (!atSessionEnd(match) || splashShownAt === match.matchOvers) return;
   splashShownAt = match.matchOvers;
   const from = sessionMark && sessionMark.matchOvers < match.matchOvers ? sessionMark : null;
@@ -496,22 +496,24 @@ function commitPending() {
   if (bowlOrders.next !== 'captain') bowlOrders.next = 'captain';
 }
 
-/** Reveal the next ball: bowl a fresh over if none is in progress. */
+/** Have the next ball ready to show: bowl a fresh over if none is in progress. */
+function readyBall() {
+  applyMidOver();
+  if (pending) return pending;
+  const opts = orders(match);
+  return pending = { next: playNextOver(match, opts), shown: 0, opts, changes: [] };
+}
+/** Reveal the next ball. */
 function nextBall() {
   if (match.result && !pending) return;
-  applyMidOver();
-  if (!pending) {
-    const opts = orders(match);
-    pending = { next: playNextOver(match, opts), shown: 0, opts, changes: [] };
-  }
-  const balls = pending.next.lastOver!.balls;
-  addWagon(match, pending.next, pending.shown + 1, pending.shown);
-  pending.shown++;
-  if (pending.shown >= balls.length) commitPending();
+  const over = readyBall();
+  addWagon(match, over.next, over.shown + 1, over.shown);
+  over.shown++;
+  if (over.shown >= over.next.lastOver!.balls.length) commitPending();
   renderAll(true);
   animateBall();
   const lb = lastBall as BallRecord | null;
-  if (lb?.outcome.wicket && !watchTimer) { busyReplay = replayOf(lb); setBusy(`Wicket! ${lb.outcome.wicket.batter ?? lb.striker} is out.`); }
+  if (lb?.outcome.wicket) { busyReplay = replayOf(lb); setBusy(`Wicket! ${lb.outcome.wicket.batter ?? lb.striker} is out.`); }
 }
 /** The replay entry for a ball just shown. */
 function replayOf(b: BallRecord) {
@@ -520,21 +522,26 @@ function replayOf(b: BallRecord) {
   return r ? { innings: r.innings, label: r.ball.label } : null;
 }
 
-function stopWatch() { if (watchTimer) { clearTimeout(watchTimer); watchTimer = 0; } setBusy(''); }
-function watchOver() {
-  if (watchTimer) return stopWatch();
-  if (match.result && !pending) return;
-  ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('pause')}Stop`;
-  const step = () => {
+function stopWatch() { if (liveShow) liveShow.stop = true; setBusy(''); }
+/** Watch the rest of this over (or a new one) in 3D, ball by ball. The scoreboard gets each ball once it has been seen. A wicket ends it, so the plans can change. */
+async function watchOver() {
+  if (busy || match.awaiting || (match.result && !pending)) return;
+  setBusy('');
+  busy = true;
+  setButtons();
+  const live: LiveShow = { stop: false, runOn: false, over: true };
+  liveShow = live;
+  do {
+    const { next, shown } = readyBall();
+    // Closing the window part-way through a ball still counts that ball.
+    await showLive(highlightAt(match, next.lastOver!.balls, shown));
     nextBall();
-    const lb = lastBall as BallRecord | null;
-    if (lb?.outcome.wicket) { busyReplay = replayOf(lb); watchTimer = 0; ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`; setBusy(`Wicket! ${lb.outcome.wicket?.batter ?? lb.striker} is out. Paused.`); return; }
-    if (pending) watchTimer = window.setTimeout(step, 2200);
-    else { watchTimer = 0; ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`; maybeSessionSplash(); }
-  };
-  step();
-  // A one-ball over can't happen, but guard the label anyway.
-  if (!pending && !watchTimer) ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`;
+  } while (pending && !live.stop && !lastBall?.outcome.wicket);
+  busy = false;
+  liveShow = null;
+  endShow();
+  renderAll();
+  changed();
 }
 
 type SimStop = 'session' | 'stumps' | 'innings' | 'match';
@@ -566,6 +573,7 @@ async function simulate(n: number, untilWicket = false, stop: SimStop = 'session
     // Highlights mode: show each big moment of the over before the scoreboard gives it away.
     let stopAt = w >= 0 && stopOnWicket ? w + 1 : 0;
     if (live && !live.runOn) {
+      showingOver = next;
       for (let k = 0; k < (stopAt || balls.length); k++) {
         if (!isHighlight(balls[k], hl.level)) continue;
         const r = await showLive(highlightAt(prev, balls, k));
@@ -573,6 +581,7 @@ async function simulate(n: number, untilWicket = false, stop: SimStop = 'session
         if (r === 'runOn') break;
       }
       const end = stopAt || balls.length;
+      showingOver = null;
       liveScore(highlightAt(prev, balls, end - 1));
     }
     if (stopAt) {
@@ -1347,7 +1356,7 @@ function matchInView(): MatchState {
   const inNow = creaseAfter(pending.next, pending.shown).map((n) => all.find((b) => b.name === n)!);
   return { ...match, stand: { innings: match.inningsNo, ...standAfter(match, v.shownBalls) }, innings: { ...match.innings, runs: v.runs, wickets: v.wkts, atCrease: inNow as typeof match.innings.atCrease, toCome: all.filter((b) => !inNow.includes(b)) } };
 }
-/** After a message or a goal part-way through an over: the rest of it is played again with that in mind. The balls already seen stay as they were. */
+/** After a shout or a goal part-way through an over: the rest of it is played again with that in mind. The balls already seen stay as they were. */
 function replayPending() {
   if (!pending) return;
   pending.next = playNextOver(match, pending.opts, pending.changes);
@@ -1365,7 +1374,7 @@ function shoutNow(id: ShoutId) {
   replayPending();
   const heard = liveShout(match)?.heard ?? {};
   const yes = inNow.filter((n) => heard[n]), no = inNow.filter((n) => !heard[n]);
-  popUp('shout', managed, 'speech', 'Your message', SHOUTS[id].label, `${yes.length ? `${yes.join(' and ')} ${yes.length > 1 ? 'take' : 'takes'} it on board.` : ''}${no.length ? ` ${no.join(' and ')} ${no.length > 1 ? 'aren\u2019t' : 'isn\u2019t'} listening.` : ''}`.trim(), 6000);
+  popUp('shout', managed, 'speech', 'Your shout', SHOUTS[id].label, `${yes.length ? `${yes.join(' and ')} ${yes.length > 1 ? 'take' : 'takes'} it on board.` : ''}${no.length ? ` ${no.join(' and ')} ${no.length > 1 ? 'aren\u2019t' : 'isn\u2019t'} listening.` : ''}`.trim(), 6000);
   renderAll(); changed();
 }
 function chooseGoal(g: StandGoal | undefined) {
@@ -1374,7 +1383,7 @@ function chooseGoal(g: StandGoal | undefined) {
   renderAll(); changed();
 }
 const currentGoal = () => (match.goal?.innings === match.inningsNo ? match.goal : undefined);
-/** How likely a batter is to take a message in, in words. */
+/** How likely a batter is to take a shout in, in words. */
 const listenWord = (c: number) => (c >= 0.65 ? 'is likely to listen' : c >= 0.4 ? 'might listen' : 'is unlikely to listen');
 
 /** Show a small menu by the button that opened it. */
@@ -1392,8 +1401,8 @@ function openShouts(by: HTMLElement) {
   const inNow = matchInView().innings.atCrease, scene = shoutScene(), live = liveShout(match);
   const left = live ? SHOUT_OVERS - (match.matchOvers - live.at) : 0;
   const ids = (Object.keys(SHOUTS) as ShoutId[]).sort((a, b) => Number(shoutFits(b, scene)) - Number(shoutFits(a, scene)));
-  openMenu('shoutMenu', by, `<h3>Message to the batters</h3>
-    <p class="note">${esc(respectWord(match.respect ?? NEW_COACH_RESPECT))}. ${inNow.map((b) => `${esc(b.name)} ${listenWord(shoutChance(match, b))}`).join(', ')}. Too many messages and they stop listening.</p>
+  openMenu('shoutMenu', by, `<h3>Shout to the batters</h3>
+    <p class="note">${esc(respectWord(match.respect ?? NEW_COACH_RESPECT))}. ${inNow.map((b) => `${esc(b.name)} ${listenWord(shoutChance(match, b))}`).join(', ')}. Too many shouts and they stop listening.</p>
     ${live ? `<p class="note"><b>\u201c${esc(SHOUTS[live.id].label)}\u201d is still in their heads.</b> You can send another in ${left} over${left === 1 ? '' : 's'}.</p>` : ''}
     <div class="mlist">${ids.map((id) => `<button data-shout="${id}" ${live ? 'disabled' : ''}><b>${esc(SHOUTS[id].label)}</b><small>${esc(SHOUTS[id].effect)}${shoutFits(id, scene) ? '' : '. Won\u2019t help against this bowler and ball'}</small></button>`).join('')}</div>`);
 }
@@ -1417,7 +1426,7 @@ function tempoInView(name: string, bowler: string): Tempo {
   const natural = base.tempo?.targetRunRate === undefined && (base.tempo?.approach ?? 'natural') === 'natural';
   return natural && role ? { approach: role } : base.tempo ?? { approach: 'natural' };
 }
-/** Each batter's mood, and the message they're carrying. */
+/** Each batter's mood, and the shout they're carrying. */
 function moodHtml(name: string, place: number): string {
   const b = [...match.innings.atCrease, ...match.innings.toCome].find((x) => x.name === name);
   if (!b) return '';
@@ -1486,8 +1495,6 @@ function renderAll(flash = false) {
 }
 
 // ---------------------------------------------------------------- the ground
-/** Wagon wheel colours by runs: 1 white, 2 sky blue, 3 green, 4 gold, 6 pink. */
-const RUN_COLOURS: Record<number, string> = { 1: '#f3f1e8', 2: '#7cc4ff', 3: '#7fd69a', 4: '#ffd34d', 5: '#ffd34d', 6: '#ff6b9a' };
 function fit(c: HTMLCanvasElement) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = c.clientWidth, h = c.clientHeight;
@@ -1726,6 +1733,7 @@ function syncReplayUi() {
   const sc = $('rpScrub') as HTMLInputElement;
   sc.min = String(replay.start); sc.max = String(replay.end); sc.value = String(replay.time);
   $('rpTime').textContent = fmtT(replay.time);
+  syncGraphic();
 }
 /** The sound button and volume: only the 3D view has sound. */
 function syncSoundUi() {
@@ -1737,12 +1745,62 @@ function openReplay(innings: number, label: string) {
   const ball = replayFor(innings, label);
   if (ball) openReplayBall(ball, innings);
 }
+// ---------------------------------------------------------------- TV graphics over the replay
+/** Whether a graphic comes up by itself at the end of a replay. Remembered on this device. */
+const TV_KEY = 'cricket-manager-tv-graphics';
+let tvAuto = true;
+try { tvAuto = localStorage.getItem(TV_KEY) !== 'off'; } catch { /* storage unavailable */ }
+/** The ball in the replay window, the graphic asked for with a button, and what's drawn now. */
+let tvBall: { ball: BallRecord; innings: number } | null = null;
+let tvPick: Graphic | null = null;
+let tvShown = '';
+/** Taken down by hand: stays down until the ball is played again. */
+let tvOff = false;
+/** The over highlights mode is showing: it isn't part of `match` until its clips are done. */
+let showingOver: MatchState | null = null;
+
+function tvContext() {
+  if (!tvBall) return null;
+  const s = showingOver ?? pending?.next ?? match, bi = s.inningsTeams[tvBall.innings] ?? 0;
+  const side = (t: number) => ({ short: teamShort(t), colour: teamColour(t) });
+  // A highlight's own ball only counts once the clip has got to it.
+  return graphicContext(s.track, tvBall.innings, tvBall.ball, !show || show.revealed, { rope: match.rope, teams: { batting: side(bi), bowling: side(1 - bi) } });
+}
+/** Put up whichever graphic was asked for, or the one that suits the ball once it's over. */
+function syncGraphic() {
+  if (!replay || !tvBall) return;
+  const over = replay.time >= replay.end - 1e-3;
+  if (!over) tvOff = false;
+  // Watching an over live, only the big moments get one: a graphic after every dot ball would slow it down.
+  const quiet = !!liveShow?.over && !isHighlight(tvBall.ball, 'big');
+  const want = tvPick ?? (tvAuto && over && !tvOff && !quiet ? 'auto' : '');
+  const key = want && `${want}|${tvBall.innings}|${tvBall.ball.label}|${!show || show.revealed}`;
+  if (key === tvShown) return;
+  tvShown = key;
+  const c = want ? tvContext() : null;
+  const kind = c && (want === 'auto' ? graphicFor(c) : want as Graphic);
+  $('rpTv').innerHTML = c && kind ? graphicHtml(kind, c) : '';
+  $('rpStage').classList.toggle('hastv', !!kind);
+  for (const b of $('rpTvBtns').querySelectorAll<HTMLElement>('[data-tv]')) b.setAttribute('aria-pressed', String(b.dataset.tv === kind));
+}
+/** A new ball in the replay window: clear the last one's graphic. */
+function newGraphic(ball: BallRecord, innings: number) {
+  tvBall = { ball, innings }; tvShown = ''; tvPick = null; tvOff = false;
+  $('rpTv').innerHTML = '';
+  $('rpStage').classList.remove('hastv');
+  // A match saved before balls were tracked has nothing to draw from.
+  const none = !tvContext();
+  for (const b of $('rpTvBtns').querySelectorAll<HTMLButtonElement>('[data-tv]')) { b.disabled = none; b.setAttribute('aria-pressed', 'false'); }
+  $('rpTvNone').hidden = !none;
+}
+
 /** The ball's commentary, which already opens with its label. */
 const ballTitle = (b: BallRecord) => (b.commentary.startsWith(`${b.label} `) ? b.commentary : `${b.label}: ${b.commentary}`);
 /** Show any ball in the 3D view. */
 function openReplayBall(ball: BallRecord, innings: number, from?: number) {
   const dlg = $('replay') as HTMLDialogElement;
   $('rpTitle').textContent = ballTitle(ball);
+  newGraphic(ball, innings);
   if (!dlg.open) dlg.showModal();
   if (!replay) {
     const made = createReplay($('rpCanvas') as HTMLCanvasElement, () => {
@@ -1805,13 +1863,15 @@ function renderHighlightControls() {
 
 /** A run of the highlights: one clip at a time while simulating, or a package to watch back. */
 interface Show { items: Highlight[]; i: number; timer: number; revealed: boolean; done?: (r: 'next' | 'stop' | 'runOn') => void }
-interface LiveShow { stop: boolean; runOn: boolean }
+interface LiveShow { stop: boolean; runOn: boolean; /** Every ball of an over, rather than the highlights of a simulation. */ over?: boolean }
 let show: Show | null = null;
 /** Set while a simulation is running with highlights mode on. */
 let liveShow: LiveShow | null = null;
 /** The replay speed to go back to afterwards. */
 let ownSpeed: string | null = null;
 const HOLD_MS = 1300;
+/** Longer when there's a graphic to read. */
+const TV_HOLD_MS = 3500;
 const dialogOpen = () => ($('replay') as HTMLDialogElement).open;
 
 function startClip() {
@@ -1827,13 +1887,15 @@ function startClip() {
   $('rpFlash').hidden = true;
   $('rpPrev').hidden = isLive;
   ($('rpPrev') as HTMLButtonElement).disabled = show!.i === 0;
-  $('rpNext').innerHTML = isLive ? `${icon('step')}Skip clip` : `${icon('step')}Next`;
+  $('rpNext').innerHTML = isLive ? `${icon('step')}${liveShow?.over ? 'Next ball' : 'Skip clip'}` : `${icon('step')}Next`;
   ($('rpNext') as HTMLButtonElement).disabled = !isLive && show!.i === show!.items.length - 1;
   $('rpRunOn').hidden = !isLive;
+  $('rpRunOn').innerHTML = `${icon('fast')}${liveShow?.over ? 'Finish the over' : 'Simulate the rest'}`;
+  $('rpRunOn').title = liveShow?.over ? 'Play the rest of the over without watching it' : 'Stop showing clips and simulate the rest';
   $('rpPos').textContent = isLive ? '' : `${show!.i + 1} of ${show!.items.length}`;
   scoreStrip(h, false);
-  // Skip most of the run-up: straight to the ball.
-  openReplayBall(h.ball, h.innings, -1.2);
+  // Highlights skip most of the run-up; a watched over shows it all.
+  openReplayBall(h.ball, h.innings, liveShow?.over ? undefined : -1.2);
   $('rpTitle').textContent = `${h.ball.label}: ${h.ball.bowler} to ${h.ball.striker}`; // no spoilers until it happens
 }
 function scoreStrip(h: Highlight, after: boolean) {
@@ -1851,6 +1913,7 @@ function reveal() {
   f.textContent = highlightTag(h.ball);
   f.className = `rpflash ${h.ball.outcome.wicket ? 'w' : ''}`;
   f.hidden = false;
+  syncGraphic();
 }
 /** Follow the replay: reveal the result near the end, then hold for a moment and move on. */
 function showTick() {
@@ -1858,7 +1921,7 @@ function showTick() {
   if (replay.time >= replay.end - 0.7) reveal();
   if (replay.time < replay.end - 1e-3 || show.timer) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // no animation: leave longer to look
-  show.timer = window.setTimeout(nextClip, still ? 3000 : HOLD_MS);
+  show.timer = window.setTimeout(nextClip, tvShown ? (still ? 4500 : TV_HOLD_MS) : still ? 3000 : HOLD_MS);
 }
 /** Pausing, scrubbing or playing again calls off the move to the next clip. */
 function holdClip() { if (show) { clearTimeout(show.timer); show.timer = 0; } }
@@ -1945,7 +2008,7 @@ const TEMPLATE = `
         <button id="bBall">${icon('ball')}Next ball</button>
         <button id="bWatch">${icon('eye')}Watch over</button>
         <button id="bOver" class="go">${icon('step')}Next over</button>
-        <button id="bShout" aria-haspopup="true" title="Send a message out to the batters">${icon('speech')}Message</button>
+        <button id="bShout" aria-haspopup="true" title="Send a shout out to the batters">${icon('speech')}Shout</button>
         <button id="bDeclare" class="warn">${icon('flag')}Declare</button>
       </div>
       <div class="busy" id="busy"></div>
@@ -1994,10 +2057,10 @@ const TEMPLATE = `
   <div class="bar"><button id="decNo">Bat on</button><button id="decYes" class="warn">Declare</button></div></dialog>
 <dialog id="replay" aria-labelledby="rpTitle">
   <div class="rphead"><h2 id="rpTitle">Replay</h2><button id="rpClose" aria-label="Close replay">${icon('close').replace('class="ic"', 'class="ic solo"')}</button></div>
-  <div class="rpstage"><canvas id="rpCanvas"></canvas><div class="rpscore" id="rpScore"></div><div class="rpflash" id="rpFlash" role="status" hidden></div><div class="rpcap" id="rpCap"><span id="rpWhat"></span><b id="rpCamName"></b></div></div>
+  <div class="rpstage" id="rpStage"><canvas id="rpCanvas"></canvas><div class="rpscore" id="rpScore"></div><div class="rpflash" id="rpFlash" role="status" hidden></div><div class="rpcap" id="rpCap"><span id="rpWhat"></span><b id="rpCamName"></b></div><div class="rptv" id="rpTv"></div></div>
   <div class="bar rpreel" id="rpReel" hidden>
     <button id="rpPrev">${icon('back')}Previous</button><button id="rpNext" class="go">Next</button>
-    <button id="rpRunOn" title="Stop showing clips and simulate the rest">${icon('fast')}Simulate the rest</button>
+    <button id="rpRunOn"></button>
     <span class="note" id="rpPos"></span>
   </div>
   <div class="rpscrub"><input id="rpScrub" type="range" step="0.01" aria-label="Replay position"><span id="rpTime"></span></div>
@@ -2007,6 +2070,11 @@ const TEMPLATE = `
     <div class="sel inline"><label for="rpSpeed">Speed</label><select id="rpSpeed"><option value="1">Real time</option><option value="0.5" selected>Half speed</option><option value="0.2">Slow motion</option></select></div>
     <div class="sel inline rpsound" id="rpSound"><button id="rpMute"></button><input type="range" id="rpVol" min="0" max="1" step="0.05" aria-label="Sound volume"></div>
     <span class="note" id="rpHint">Drag to look around, scroll to zoom.</span>
+  </div>
+  <div class="bar rptvbar"><span class="lbl">Graphics</span>
+    <span class="seg" id="rpTvBtns" role="group" aria-label="Show a graphic">${Object.entries(GRAPHICS).map(([k, l]) => `<button data-tv="${k}" aria-pressed="false">${l}</button>`).join('')}</span>
+    <label class="switch" title="Bring up the graphic that suits the ball when its replay ends"><input type="checkbox" role="switch" id="rpTvAuto"><span>Show automatically</span></label>
+    <span class="note" id="rpTvNone" hidden>No graphics for this ball: it was bowled before the game kept the data for them.</span>
   </div>
 </dialog>`;
 
@@ -2107,6 +2175,18 @@ function wire() {
     syncReplayUi();
   });
   $('rpScrub').addEventListener('input', (e) => { if (!replay) return; holdClip(); replay.stop(); replay.seek(Number((e.target as HTMLInputElement).value)); syncReplayUi(); });
+  ($('rpTvAuto') as HTMLInputElement).checked = tvAuto;
+  $('rpTvAuto').addEventListener('change', (e) => { tvAuto = (e.target as HTMLInputElement).checked; try { localStorage.setItem(TV_KEY, tvAuto ? 'on' : 'off'); } catch { /* storage unavailable */ } syncGraphic(); });
+  $('rpTvBtns').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tv]');
+    if (!b) return;
+    // Pressing the one that's up takes it down; reading one calls off the move to the next clip.
+    const off = b.getAttribute('aria-pressed') === 'true';
+    holdClip();
+    tvPick = off ? null : b.dataset.tv as Graphic;
+    tvOff = off;
+    syncGraphic();
+  });
   $('rpMute').addEventListener('click', () => { setSound({ on: !soundSettings.on }); syncSoundUi(); });
   $('rpVol').addEventListener('input', (e) => { setSound({ on: true, volume: Number((e.target as HTMLInputElement).value) }); syncSoundUi(); });
   syncSoundUi();

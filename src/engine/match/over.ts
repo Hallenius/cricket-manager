@@ -74,6 +74,8 @@ export interface BallRecord {
   /** The batter at the other end when the ball was bowled. */
   nonStriker?: string;
   strikerHand: 'right' | 'left';
+  /** What sort of bowler it was, for the 3D view (missing on balls kept from older versions). */
+  bowlerStyle?: BowlerStyle;
   /** What the delivery is called for this bowler (e.g. "Googly"). */
   deliveryName: string;
   /** The bowler's state of mind after this ball. */
@@ -900,7 +902,7 @@ export function simulateOver(state: InningsState, seed: number, opts: OverOption
     concededOffBowler += total - (outcome.byes ?? 0);
     const label = `${s.overs}.${Math.min(6, legal + (outcome.legal ? 0 : 1))}`;
     const record: BallRecord = {
-      label, bowler: s.bowler.name, striker: striker.name, nonStriker: partner.name, strikerHand: striker.hand, choice, plan, delivery, shot, outcome,
+      label, bowler: s.bowler.name, striker: striker.name, nonStriker: partner.name, strikerHand: striker.hand, bowlerStyle: bowlerStyle(s.bowler), choice, plan, delivery, shot, outcome,
       deliveryName: deliveryLabel(choice.ball.type, s.bowler), rattled: s.bowlerCondition.rattled ?? 0, ...(light ? { light } : {}),
       commentary: '', energyAfter: s.bowlerCondition.energy, fielders,
     };
