@@ -110,7 +110,7 @@ export interface Pose {
 }
 
 /** Turn from one horizontal direction to another the short way round, without shrinking through the middle. */
-function turn(a: V3, b: V3, k: number): V3 {
+export function turn(a: V3, b: V3, k: number): V3 {
   const from = Math.atan2(a.y, a.x);
   const d = Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
   return V(Math.cos(from + d * k), Math.sin(from + d * k), 0);

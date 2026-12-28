@@ -14,6 +14,7 @@ import { type Kick, type World, Dirt, buildWorld } from './world3d.ts';
 import { Post } from './post3d.ts';
 import { ballShape } from './procgeo.ts';
 import { ballMaps } from './proctex.ts';
+import { Take, solid } from './fieldmotion.ts';
 import { Swing, type SwingFrame } from './batswing.ts';
 import { Replay2D } from './replay2d.ts';
 import { ReplaySound } from './replaysound.ts';
@@ -26,28 +27,6 @@ type Rig = 'broadcast' | 'side' | 'stumps' | 'aerial' | 'follow' | 'catch' | 'ha
 interface Shot { pos: V3; tgt: V3; fov: number; label: string }
 
 interface FielderFig { name: string; fig: Figure; home: V3; fwd: V3; close: boolean; keeper: boolean; bowler: boolean; phase: number }
-
-/** Reach both hands for a point: lean, bend for a low one, dive for one out of reach (k 0..1). */
-function reach(p: Pose, target: V3, k: number): Pose {
-  if (k <= 0) return p;
-  const flat = V(target.x - p.pelvis.x, target.y - p.pelvis.y, 0);
-  const gap = flat.length();
-  const d = gap > 1e-3 ? flat.clone().divideScalar(gap) : p.fwd.clone();
-  const s = leftOf(p.fwd);
-  const low = clamp01((0.75 - target.z) / 0.6);
-  const far = clamp01((gap - 0.75) / 0.5);
-  const dive = far * k;
-  const stoop = low * (1 - far) * k;
-  const base = V(p.pelvis.x, p.pelvis.y, 0);
-  const pelvis = p.pelvis.clone().addScaledVector(d, 0.55 * dive + 0.1 * stoop).setZ(p.pelvis.z - (0.55 * dive + 0.38 * stoop) * p.pelvis.z + (target.z > 1.9 ? 0.25 * k : 0));
-  const lean = Math.min(0.4, gap) * k;
-  const chest = p.chest.clone().addScaledVector(d, lean + 0.75 * dive + 0.3 * stoop);
-  chest.z = p.chest.z - dive * (p.chest.z - Math.max(0.3, target.z + 0.05)) - stoop * 0.55 + (target.z > 1.9 ? 0.3 * k : 0);
-  const head = chest.clone().add(p.head.clone().sub(p.chest)).addScaledVector(d, 0.12 * dive).addScaledVector(UP, -0.12 * dive);
-  const hand = (sg: number) => mixV(sg > 0 ? p.handL : p.handR, target.clone().addScaledVector(s, sg * 0.05), k);
-  const foot = (f: V3, sg: number) => mixV(f, base.clone().addScaledVector(d, -0.25).addScaledVector(s, sg * 0.1).setZ(0.3), dive);
-  return { pelvis, chest, head, handL: hand(1), handR: hand(-1), footL: foot(p.footL, 1), footR: foot(p.footR, -1), fwd: p.fwd };
-}
 
 export class Replay3D implements ReplayView {
   camera: CameraName = 'auto';
@@ -87,6 +66,9 @@ export class Replay3D implements ReplayView {
   private bw!: { rel: V3; bodyY: number; arm: number; h: number; speed: number; chestRel: V3; home: V3 };
   private bt!: { h: number; swing: Swing; lane: number };
   private nsLane = -1.5;
+  /** How the fielder who gets to the ball does it, and where the ball is once they have it. */
+  private take: Take | null = null;
+  private inHand: V3 | null = null;
   private dirt = new Dirt();
   private post: Post;
   private watch: ResizeObserver;
@@ -191,6 +173,7 @@ export class Replay3D implements ReplayView {
     this.nsLane = bodyY >= 0 ? -1.55 : 1.55;
     this.prepareBatter(hBat);
     this.prepareHawkEye();
+    this.planTake();
     this.draw();
   }
 
@@ -458,84 +441,65 @@ export class Replay3D implements ReplayView {
   }
 
   // ---------------------------------------------------------------- the field
+  /** What each fielder does until the ball is theirs to field. */
+  private waiting(f: FielderFig, t: number, ballNow: V3): Pose {
+    const tl = this.tl!, h = f.fig.h, { home, fwd } = f;
+    if (f.bowler) return this.bowlerPose(t).pose;
+    if (f.keeper) {
+      // Squatting, rising with the ball.
+      if (tl.contactT < Infinity || t <= 0.2) return standPose(home, fwd, h, 0.95 - 0.4 * smooth((t + 0.5) / 0.5), 1);
+      const side = clamp01((t - 0.2) / 0.3);
+      return standPose(home.clone().add(V(0, (ballNow.y - home.y) * 0.5 * side, 0)), fwd, h, 0.55, 1);
+    }
+    if (f.close) return standPose(home, fwd, h, 0.78 - 0.1 * Math.sin(f.phase), 1);
+    // Walking in with the bowler, then set as the ball is bowled.
+    const s0 = tl.startT;
+    const u = smooth((t - s0) / (0 - s0));
+    const pos = home.clone().addScaledVector(fwd, -1.6 * (1 - u));
+    const walk = runPose(pos, fwd, h, (u * 1.6 + f.phase) * STRIDE * 2.2, 0.28);
+    const pose = mixPose(walk, standPose(pos, fwd, h, 0.42, 0.85), smooth((t + 0.25) / 0.3));
+    if (t <= tl.contactT + 0.2) return pose;
+    // Everyone turns to watch the ball once it's been hit.
+    const look = V(ballNow.x - pos.x, ballNow.y - pos.y, 0);
+    return look.lengthSq() > 1 ? mixPose(pose, standPose(pos, look.normalize(), h, 0.15), smooth((t - tl.contactT - 0.2) / 0.5)) : pose;
+  }
+
+  /** Work out how the ball gets fielded, once per ball. */
+  private planTake() {
+    const tl = this.tl!, f = this.fielders.find((q) => q.name === tl.catcher);
+    this.take = null;
+    if (!f || !tl.catchAt) return;
+    const ball = E(tl.catchAt), through = tl.contactT === Infinity;
+    // The close catchers read the edge: on the quickest ones they're moving as it's played.
+    const from = through ? Math.max(0.05, tl.catchT - 0.5) : Math.min(tl.catchT - (f.close || f.keeper ? 0.42 : 0.1), Math.max(tl.contactT + (f.close || f.keeper ? 0.06 : 0.14), f.bowler ? 0.35 : 0));
+    this.take = new Take({
+      before: (t) => solid(this.waiting(f, t, E(at(tl.path, t))), f.fig.h), h: f.fig.h, ball, ballT: tl.catchT, from,
+      source: through ? V(0, ball.y, 0) : V(BATTER_POPPING_X, 0, 0), ground: ball.z < 0.25, dropped: tl.dropped, upright: !!tl.throwHit,
+    });
+  }
+
   private drawFielders(t: number, ballNow: V3) {
     const tl = this.tl!;
-    const tKeeperUp = smooth((t + 0.5) / 0.5);
+    this.inHand = null;
     for (const f of this.fielders) {
       const h = f.fig.h;
-      const hot = f.name === tl.catcher && tl.catchAt;
-      let pose: Pose;
-      let home = f.home, fwd = f.fwd;
-      if (f.bowler) {
-        const bp = this.bowlerPose(t);
-        pose = bp.pose;
-        if (!(hot && t > 0.6)) { f.fig.set(pose); continue; }
-        home = this.bw.home; fwd = V(1, 0, 0);
+      if (!this.take || f.name !== tl.catcher) {
+        // The bowler's action is left exactly as it is: the hand has to be on the ball.
+        const pose = this.waiting(f, t, ballNow);
+        f.fig.set(f.bowler && t < 0.3 ? pose : solid(pose, h));
+        continue;
       }
-      if (hot) {
-        const c = E(tl.catchAt!);
-        const ground = c.z < 0.25;
-        const toward = V(c.x, c.y, 0);
-        const gap = toward.distanceTo(home);
-        const startMove = f.keeper && tl.contactT === Infinity ? tl.catchT - 0.45 : Math.max(0.15, tl.contactT + 0.15);
-        const k = clamp01((t - startMove) / Math.max(0.05, tl.catchT - startMove));
-        // Stop a body's width short of the ball: the hands (or a dive) do the rest.
-        const stopShort = Math.max(0, gap - (c.z < 0.6 && !ground ? 1.0 : 0.4));
-        const e = f.keeper ? smooth(k) : k;
-        const dirv = gap > 0.01 ? toward.clone().sub(home).divideScalar(gap) : fwd;
-        const pos = home.clone().addScaledVector(dirv, stopShort * e);
-        const moving = k > 0 && k < 1 && stopShort > 0.5;
-        const face = moving && !f.keeper ? dirv : mixV(fwd, V(ballNow.x - pos.x, ballNow.y - pos.y, 0).normalize(), 0.6).normalize();
-        pose = moving && !f.keeper ? runPose(pos, face, h, stopShort * e * STRIDE, 1) : standPose(pos, face, h, f.keeper ? 0.55 : 0.4, 1);
-        if (t >= tl.catchT - 0.35) {
-          const kk = smooth((t - (tl.catchT - 0.35)) / 0.3);
-          const held = t >= tl.catchT;
-          if (tl.dropped && held) {
-            pose = reach(pose, c, 1 - smooth((t - tl.catchT) / 0.4));
-          } else if (held && tl.throwHit) {
-            // Gather, wind up and throw at the stumps.
-            const rel = tl.catchT + 0.45;
-            const wind = smooth((t - tl.catchT) / 0.3), go = smooth((t - rel + 0.08) / 0.14);
-            const end = V(tl.throwHit.end === 0 ? 0 : X_END, 0, 0);
-            const aim = end.clone().sub(pos).setZ(0).normalize();
-            const up = standPose(pos, aim, h, 0.15 * (1 - wind));
-            const back = up.chest.clone().addScaledVector(aim, -0.35).add(V(0, 0, 0.35));
-            const fore = up.chest.clone().addScaledVector(aim, 0.55).add(V(0, 0, 0.1));
-            const hand = t < rel ? mixV(reach(pose, c, 1).handR, mixV(back, ballNow, 0.5), wind) : mixV(back, fore, go);
-            pose = { ...mixPose(reach(pose, c, 1), up, wind), handR: t < rel ? ballNow.clone().lerp(hand, 0.0) : hand };
-            if (t < rel) pose.handR = ballNow.clone();
-          } else if (held && ground) {
-            // Picked up: stand with it.
-            const rise = smooth((t - tl.catchT) / 0.5);
-            pose = mixPose(reach(pose, c, 1), standPose(pos, face, h, 0.1), rise);
-            pose.handR = ballNow.clone().lerp(pose.handR, 0);
-          } else {
-            pose = reach(pose, held ? c : ballNow, kk);
-          }
-        }
-      } else if (f.keeper) {
-        // Squatting, rising with the ball.
-        pose = standPose(home, fwd, h, 0.95 - 0.4 * tKeeperUp, 1);
-        if (tl.contactT === Infinity && t > 0.2) {
-          const side = clamp01((t - 0.2) / 0.3);
-          pose = standPose(home.clone().add(V(0, (ballNow.y - home.y) * 0.5 * side, 0)), fwd, h, 0.55, 1);
-        }
-      } else if (f.close) {
-        pose = standPose(home, fwd, h, 0.78 - 0.1 * Math.sin(f.phase), 1);
-      } else {
-        // Walking in with the bowler, then set as the ball is bowled.
-        const s0 = this.tl!.startT;
-        const u = smooth((t - s0) / (0 - s0));
-        const pos = home.clone().addScaledVector(fwd, -1.6 * (1 - u));
-        const walk = runPose(pos, fwd, h, (u * 1.6 + f.phase) * STRIDE * 2.2, 0.28);
-        const set = standPose(pos, fwd, h, 0.42, 0.85);
-        pose = mixPose(walk, set, smooth((t + 0.25) / 0.3));
-        // Everyone turns to watch the ball once it's been hit.
-        if (t > tl.contactT + 0.2) {
-          const look = V(ballNow.x - pos.x, ballNow.y - pos.y, 0);
-          if (look.lengthSq() > 1) pose = mixPose(pose, standPose(pos, look.normalize(), h, 0.15), smooth((t - tl.contactT - 0.2) / 0.5));
-        }
-      }
+      const took = this.take.at(t);
+      let pose = took.pose;
+      if (tl.throwHit && t >= tl.catchT) {
+        // Gather, wind up and throw at the stumps.
+        const rel = tl.catchT + 0.45, wind = smooth((t - tl.catchT) / 0.3), go = smooth((t - rel + 0.08) / 0.14);
+        const got = this.take.at(tl.catchT).pose, pos = V(got.pelvis.x, got.pelvis.y, 0);
+        const aim = V(tl.throwHit.end === 0 ? 0 : X_END, 0, 0).sub(pos).setZ(0).normalize();
+        const up = standPose(pos, aim, h, 0.15 * (1 - wind));
+        const back = up.chest.clone().addScaledVector(aim, -0.35).add(V(0, 0, 0.35)), fore = up.chest.clone().addScaledVector(aim, 0.5).add(V(0, 0, 0.1));
+        pose = solid({ ...mixPose(got, up, wind), handR: t < rel ? ballNow.clone() : mixV(back, fore, go) }, h);
+      } else if (took.held) this.inHand = took.held;
       f.fig.set(pose);
     }
   }
@@ -691,6 +655,7 @@ export class Replay3D implements ReplayView {
     ballNow.z = Math.max(0.036, ballNow.z);
 
     this.drawFielders(t, ballNow);
+    if (this.inHand) ballNow.copy(this.inHand);
     this.drawBatters(t);
     this.drawUmpire(t);
 

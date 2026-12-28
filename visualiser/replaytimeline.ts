@@ -98,6 +98,8 @@ export function at(path: Pt[], t: number): Vec3 {
 const CREASE_A = BOWLER_POPPING_X + 0.25;
 const CREASE_B = BATTER_POPPING_X - 0.25;
 const RUN_TIME = 3.0;
+/** Seconds the engine allows for picking up a dropped catch. */
+const REGATHER = 0.8;
 
 /** Put together what happened on a ball, from the run-up to the end. */
 export function buildTimeline(b: BallRecord, seed: number): Timeline {
@@ -162,16 +164,18 @@ export function buildTimeline(b: BallRecord, seed: number): Timeline {
       endT = Math.min(stopT + 0.7, path[path.length - 1]?.t ?? stopT);
       eventT = stopT;
     } else {
-      path = path.filter((s) => s.t <= stopT);
+      // A drop is timed to when the ball is picked up again; it went down this much earlier.
+      const takeT = f.kind === 'dropped' ? stopT - REGATHER : stopT;
+      path = path.filter((s) => s.t <= takeT);
       if (f.kind !== 'not reached') catcher = f.fielder ?? null;
       if (f.at) {
         const inAir = f.kind === 'caught' || f.kind === 'dropped';
         const p = inAir ? v3(f.at.x, f.at.y, Math.max(0.3, f.at.z)) : v3(f.at.x, f.at.y, Math.max(0.04, f.at.z));
-        path.push({ t: stopT, p });
-        catchAt = p; catchT = stopT;
+        path.push({ t: takeT, p });
+        catchAt = p; catchT = takeT;
         if (f.kind === 'dropped') {
           dropped = true;
-          path.push({ t: stopT + 0.35, p: v3(p.x + 0.4, p.y + 0.3, 0.04) }, { t: stopT + 0.9, p: v3(p.x + 0.9, p.y + 0.6, 0.04) });
+          path.push({ t: takeT + 0.35, p: v3(p.x + 0.4, p.y + 0.3, 0.04) }, { t: takeT + 0.9, p: v3(p.x + 0.9, p.y + 0.6, 0.04) });
         }
       }
       endT = stopT + 1.2;
