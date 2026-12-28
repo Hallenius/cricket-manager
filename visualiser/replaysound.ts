@@ -8,15 +8,19 @@ import type { Timeline } from './replaytimeline.ts';
 
 export type SoundName =
   | 'bat' | 'block' | 'edge' | 'nick' | 'bounce' | 'pad' | 'body' | 'gloves' | 'stumps'
-  | 'appeal' | 'ooh' | 'clap' | 'cheer' | 'roar' | 'murmur';
+  | 'appeal' | 'ooh' | 'polite' | 'clap' | 'cheer' | 'roar' | 'murmur';
 export interface Cue { t: number; sound: SoundName; gain: number }
 
-const CROWD: ReadonlySet<SoundName> = new Set(['appeal', 'ooh', 'clap', 'cheer', 'roar']);
+const CROWD: ReadonlySet<SoundName> = new Set(['appeal', 'ooh', 'polite', 'clap', 'cheer', 'roar']);
+/** From this many people in, the crowd is one big noise rather than a few hundred people. */
+const BIG_CROWD = 5000;
+/** Whether it sounds like a big crowd. Internationals leave the figure out: they are busy grounds. */
+export const isBigCrowd = (people?: number): boolean => people === undefined || people >= BIG_CROWD;
 /** How long after an LBW or a catch behind the umpire's finger goes up. */
 const FINGER = 0.75;
 
 // ---------------------------------------------------------------- what is heard when
-export function soundCues(b: BallRecord, tl: Timeline): Cue[] {
+export function soundCues(b: BallRecord, tl: Timeline, big = true): Cue[] {
   const cues: Cue[] = [];
   const add = (t: number, sound: SoundName, gain: number) => { if (Number.isFinite(t) && t <= tl.endT) cues.push({ t, sound, gain: Math.min(1, gain) }); };
   const sh = b.shot, o = b.outcome;
@@ -62,7 +66,13 @@ export function soundCues(b: BallRecord, tl: Timeline): Cue[] {
   else if (tl.dropped) add(tl.catchT + 0.12, 'ooh', 1);
   else if (o.lbw && tl.impactT < Infinity) { add(tl.impactT + 0.12, 'appeal', 0.75); add(tl.impactT + 0.85, 'ooh', 0.55); }
   else if (o.beatBat && !hit) add(tl.swingT + 0.2, 'ooh', 0.6);
-  else if (o.runs >= 2) add(tl.contactT + 1.6, 'clap', 0.4);
+  else if (big && o.runs >= 2) add(tl.contactT + 1.6, 'clap', 0.4);
+  // A Shield crowd claps politely: for any run, for a play and miss, and now and then as the bowler walks back.
+  if (!big && !kind && !o.boundary && !tl.dropped) {
+    if (o.runs) add(tl.contactT + 1.1, 'polite', 0.45 + 0.1 * o.runs);
+    else if (o.beatBat && !hit) add(tl.swingT + 0.7, 'polite', 0.45);
+  }
+  if (!big && Math.floor(b.delivery.release.speedKph * 10) % 5 < 2) add(tl.startT + 0.05, 'polite', 0.35);
   return cues.sort((a, c) => a.t - c.t);
 }
 
@@ -175,23 +185,40 @@ function voice(d: Stereo, r: Rand, v: Voice) {
   }
   place(d, x, v.at, v.pan, v.gain);
 }
-/** Hands clapping: `rate(t)` claps a second at each moment. */
-function applause(d: Stereo, r: Rand, len: number, rate: (t: number) => number, gain: number) {
-  let t = 0;
-  while (t < len - 0.1) {
-    t += -Math.log(1 - r() * 0.999) / Math.max(1, rate(t));
-    if (t >= len - 0.1) break;
-    const mid = 900 + r() * 1500, x = new Float32Array(Math.floor(0.06 * RATE));
-    burst(x, RATE, r, 0, mid * 0.7, mid * 1.6, 0.004 + r() * 0.006, 1);
-    place(d, x, t, r() * 1.8 - 0.9, gain * (0.25 + r() * r()));
+/** People clapping, each at their own steady rate, with their own hands and their own seat. They join in
+ *  over `rise` seconds, and drop out after `hold` seconds, half of them every `fade`. */
+function applause(d: Stereo, r: Rand, o: { people: number; rise: number; hold: number; fade: number; gain: number }) {
+  const end = d.l.length / RATE - 0.1, x = new Float32Array(Math.floor(0.05 * RATE));
+  for (let i = 0; i < o.people; i++) {
+    const hz = 1150 + 950 * r(), gap = 0.21 + 0.12 * r(), pan = r() * 1.8 - 0.9, loud = o.gain * (0.4 + 0.6 * r() * r());
+    const stop = Math.min(end, o.hold - Math.log2(1 - r() * 0.98) * o.fade);
+    for (let t = r() * o.rise + r() * gap; t < stop; t += gap * (0.92 + 0.16 * r())) {
+      // Cupped palms: a puff of noise with a broad peak, which falls away steeply above it.
+      const w = TAU * hz * (0.94 + 0.12 * r()) / RATE, rad = Math.exp(-Math.PI * 420 / RATE);
+      const c1 = 2 * rad * Math.cos(w), c2 = -rad * rad;
+      let y1 = 0, y2 = 0;
+      for (let k = 0; k < x.length; k++) {
+        const u = k / RATE, y = (r() * 2 - 1) * Math.exp(-u / 0.006) * 0.08 + c1 * y1 + c2 * y2;
+        y2 = y1; y1 = y; x[k] = y;
+      }
+      place(d, x, t, pan, loud * (0.7 + 0.3 * r()));
+    }
   }
 }
-/** The rush of a big crowd, too many to pick out: airy noise, different on each side. `shape(t)` is its level. */
-function rush(d: Stereo, r: Rand, low: number, high: number, gain: number, shape: (t: number) => number) {
-  for (const side of [d.l, d.r]) {
-    const x = new Float32Array(side.length);
-    burst(x, RATE, r, 0, low, high, 1e6, gain, 0.01);
-    for (let i = 0; i < x.length; i++) side[i] += x[i] * shape(i / RATE);
+/** The sound of thousands at once: too many to pick out, so noise shaped by the open mouths making it,
+ *  strongest from about 600 to 2,000 Hz, and different on each side. `shape(t)` is its level. */
+function throng(d: Stereo, r: Rand, gain: number, shape: (t: number) => number) {
+  for (const side of [d.l, d.r]) for (const [hz, wide, amp] of [[720, 260, 1], [1180, 420, 0.75], [1750, 650, 0.7], [2700, 900, 0.32]]) {
+    const w = TAU * hz / RATE, rad = Math.exp(-Math.PI * wide / RATE);
+    const c1 = 2 * rad * Math.cos(w), c2 = -rad * rad, g = gain * amp * (1 - rad) * 2 * Math.sin(w) * Math.sqrt(1000 / wide);
+    // Waves of it swell and sink by themselves.
+    const sway = 0.15 + 0.25 * r(), ph = r() * TAU;
+    let y1 = 0, y2 = 0;
+    for (let i = 0; i < side.length; i++) {
+      const t = i / RATE, y = g * (r() * 2 - 1) + c1 * y1 + c2 * y2;
+      y2 = y1; y1 = y;
+      side[i] += y * shape(t) * (1 + 0.18 * Math.sin(TAU * sway * t + ph));
+    }
   }
 }
 /** A crowd shout: many voices, not quite together, all round the ground. */
@@ -218,27 +245,18 @@ function normalise(sides: Float32Array[], peak: number) {
   for (const d of sides) for (const x of d) m = Math.max(m, Math.abs(x));
   if (m > 0) for (const d of sides) for (let i = 0; i < d.length; i++) d[i] *= peak / m;
 }
-/** Leather on willow. The ball is only on the blade for about a thousandth of a second and the wood is
- *  gripped, so what is heard is a short solid knock, not a note: a low thump, a spread of dull
- *  blade modes that don't line up into a tune and are gone in a few milliseconds, and the crack on top. */
-function willow(d: Float32Array, r: Rand, o: { thump: number; knock: number; crack: number; top: number; decay: number }) {
-  // The thump drops in pitch as the blade gives.
-  const n = Math.min(d.length, Math.floor(0.09 * RATE));
-  let ph = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / RATE;
-    ph += TAU * (135 + 130 * Math.exp(-t / 0.006)) / RATE;
-    d[i] += o.thump * Math.min(1, t / 0.0006) * Math.exp(-t / 0.014) * Math.sin(ph);
-  }
-  const modes: [number, number, number][] = [];
-  for (const [hz, amp, k] of [[475, 0.55, 1.5], [660, 0.6, 1.3], [905, 0.7, 1.1], [1180, 0.75, 1], [1530, 0.6, 0.8], [1960, 0.42, 0.65], [2480, 0.26, 0.5]])
-    modes.push([hz * (0.98 + 0.04 * r()), amp, o.decay * k]);
-  ring(d, RATE, 0, modes, o.knock);
-  burst(d, RATE, r, 0, 350, 2600, o.decay * 0.9, o.knock * 2.2, 0.0003);
-  burst(d, RATE, r, 0, 1100, o.top, 0.0016, o.crack, 0.0002);
+/** Leather on willow, as a stump microphone hears it. The ball is on the blade for about a thousandth of a
+ *  second and the wood is gripped, so it is a knock and not a note: a handful of blade modes that don't
+ *  line up into a tune, all but gone in four milliseconds, with next to nothing below 300 Hz. */
+function willow(d: Float32Array, r: Rand, o: { modes: [number, number][]; crack: number; top: number; tail: number }) {
+  // Higher modes die sooner.
+  ring(d, RATE, 0, o.modes.map(([hz, amp]) => [hz * (0.98 + 0.04 * r()), amp, 0.0024 * Math.pow(1000 / hz, 0.35)]));
+  burst(d, RATE, r, 0, 900, o.top, 0.0009, o.crack, 0.0002);
+  burst(d, RATE, r, 0.003, 350, 2600, 0.022, o.tail, 0.004); // the square around it
 }
 
-export function renderSound(name: SoundName): Rendered {
+/** `big`: a full ground, against a few hundred at a Shield match. Only the crowd's sounds differ. */
+export function renderSound(name: SoundName, big = true): Rendered {
   const r = random(name.length * 7919 + name.charCodeAt(0) * 104729 + name.charCodeAt(1));
   // No click at the end.
   const fade = (d: Float32Array) => { const tail = Math.min(d.length, Math.floor(RATE * 0.01)); for (let i = 0; i < tail; i++) d[d.length - 1 - i] *= i / tail; };
@@ -253,15 +271,12 @@ export function renderSound(name: SoundName): Rendered {
     return { rate: RATE, data: d.l, right: d.r };
   };
   switch (name) {
-    // Off the middle: a full, solid crack, with a faint slap back off the stands.
-    case 'bat': return make(0.4, 0.95, (d) => {
-      willow(d, r, { thump: 0.5, knock: 0.85, crack: 1.5, top: 5500, decay: 0.0075 });
-      burst(d, RATE, r, 0.045, 300, 2500, 0.03, 0.09, 0.008);
-    });
-    // Soft hands: the same bat with most of the crack taken out.
-    case 'block': return make(0.25, 0.7, (d) => willow(d, r, { thump: 0.6, knock: 0.75, crack: 0.5, top: 3500, decay: 0.006 }));
-    // Off the edge of the blade: less wood behind it, so drier and higher.
-    case 'edge': return make(0.25, 0.8, (d) => willow(d, r, { thump: 0.15, knock: 0.75, crack: 1.6, top: 5500, decay: 0.004 }));
+    // Off the middle: sharp and full.
+    case 'bat': return make(0.3, 0.95, (d) => willow(d, r, { modes: [[480, 0.5], [780, 0.9], [930, 0.6], [1330, 0.85], [1490, 0.8], [2300, 0.35], [3250, 0.6]], crack: 0.9, top: 5000, tail: 0.5 }));
+    // Soft hands: the lower half of the same knock.
+    case 'block': return make(0.25, 0.7, (d) => willow(d, r, { modes: [[430, 0.7], [660, 0.8], [800, 0.9], [930, 0.5], [1400, 0.35]], crack: 0.3, top: 3000, tail: 0.35 }));
+    // Off the edge of the blade: drier and higher.
+    case 'edge': return make(0.25, 0.8, (d) => willow(d, r, { modes: [[830, 0.4], [1370, 0.8], [1520, 0.8], [2450, 0.5], [3400, 0.4]], crack: 1.1, top: 5500, tail: 0.35 }));
     case 'nick': return make(0.12, 0.6, (d) => {
       burst(d, RATE, r, 0, 1500, 6500, 0.0022, 1.4, 0.0002);
       ring(d, RATE, 0, [[1350, 0.3, 0.003], [2150, 0.25, 0.002]]);
@@ -303,20 +318,30 @@ export function renderSound(name: SoundName): Rendered {
         voice(d, r, { at: at + 0.25, len: 0.55 + r() * 0.35, gain: g, pan, hz: [base * 1.35, base * 1.65, base * 1.3], from: 'at', to: 'at', breath: 0.12, attack: 0.03, release: 0.25 });
       }
     });
-    case 'ooh': return crowd(2, 0.55, (d) => {
-      shout(d, r, { n: 46, len: 1.6, spread: 0.3, from: ['oo', 'ow'], to: 'oo', low: 120, high: 330, bend: [1.18, 0.75], gain: 1, breath: 0.3 });
-      rush(d, r, 500, 3500, 0.25, (t) => Math.min(1, t / 0.2) * Math.exp(-Math.max(0, t - 0.4) / 0.4));
+    case 'ooh': return crowd(2, big ? 0.55 : 0.35, (d) => {
+      shout(d, r, { n: big ? 40 : 9, len: 1.6, spread: 0.3, from: ['oo', 'ow'], to: 'oo', low: 120, high: 330, bend: [1.18, 0.75], gain: 1, breath: 0.3 });
+      if (big) throng(d, r, 3, (t) => Math.min(1, t / 0.2) * Math.exp(-Math.max(0, t - 0.5) / 0.4));
     });
-    case 'clap': return crowd(3, 0.45, (d) => applause(d, r, 3, (t) => 130 * Math.min(1, t / 0.5) * Math.exp(-Math.max(0, t - 0.8) / 0.8), 1));
-    case 'cheer': return crowd(4.5, 0.75, (d) => {
-      shout(d, r, { n: 50, len: 3, spread: 0.7, from: ['ah', 'eh'], to: 'ah', low: 130, high: 400, bend: [1.25, 0.95], gain: 0.8, breath: 0.2 });
-      rush(d, r, 600, 4500, 0.5, (t) => Math.min(1, t / 0.4) * Math.exp(-Math.max(0, t - 0.9) / 0.9));
-      applause(d, r, 4.5, (t) => 330 * Math.min(1, t / 0.5) * Math.exp(-Math.max(0, t - 1.6) / 1.1), 1.6);
+    // A ripple of applause from the members.
+    case 'polite': return crowd(4, 0.7, (d) => applause(d, r, { people: 34, rise: 0.7, hold: 1.2, fade: 0.6, gain: 1 }));
+    case 'clap': return crowd(3.5, 0.45, (d) => applause(d, r, { people: big ? 90 : 40, rise: 0.6, hold: 0.9, fade: 0.6, gain: 1 }));
+    case 'cheer': return big ? crowd(4.5, 0.75, (d) => {
+      throng(d, r, 5, (t) => Math.min(1, t / 0.35) * Math.exp(-Math.max(0, t - 1.6) / 0.9));
+      shout(d, r, { n: 40, len: 3, spread: 0.7, from: ['ah', 'eh'], to: 'ah', low: 150, high: 420, bend: [1.25, 0.95], gain: 0.55, breath: 0.2 });
+      applause(d, r, { people: 110, rise: 0.8, hold: 1.8, fade: 0.8, gain: 1.1 });
+    }) : crowd(4.5, 0.5, (d) => {
+      applause(d, r, { people: 60, rise: 0.6, hold: 1.8, fade: 0.8, gain: 1.6 });
+      shout(d, r, { n: 5, len: 0.8, spread: 0.7, from: ['ah', 'eh'], to: 'ah', low: 130, high: 320, bend: [1.25, 0.95], gain: 0.7, breath: 0.2 });
     });
-    case 'roar': return crowd(5.5, 0.95, (d) => {
-      shout(d, r, { n: 80, len: 4.2, spread: 0.6, from: ['ah', 'eh', 'at'], to: 'ah', low: 130, high: 460, bend: [1.4, 1], gain: 1, breath: 0.18 });
-      rush(d, r, 600, 4500, 0.9, (t) => Math.min(1, t / 0.35) * Math.exp(-Math.max(0, t - 1.3) / 1.1));
-      applause(d, r, 5.5, (t) => 380 * Math.min(1, t / 0.9) * Math.exp(-Math.max(0, t - 2.4) / 1.2), 1.7);
+    case 'roar': return crowd(5.5, big ? 0.95 : 0.65, (d) => {
+      if (!big) { // the players and a few dozen in the stand
+        shout(d, r, { n: 16, len: 1.6, spread: 0.4, from: ['ah', 'eh', 'at'], to: 'ah', low: 130, high: 420, bend: [1.4, 1], gain: 1, breath: 0.18 });
+        applause(d, r, { people: 65, rise: 0.8, hold: 2.4, fade: 0.8, gain: 1.6 });
+        return;
+      }
+      throng(d, r, 8, (t) => Math.min(1, t / 0.25) * Math.exp(-Math.max(0, t - 2.4) / 1));
+      shout(d, r, { n: 60, len: 4.2, spread: 0.6, from: ['ah', 'eh', 'at'], to: 'ah', low: 150, high: 460, bend: [1.4, 1], gain: 0.7, breath: 0.18 });
+      applause(d, r, { people: 120, rise: 1.4, hold: 2.8, fade: 0.9, gain: 1 });
       for (let i = 0; i < 3; i++) { // a few whistles
         const at = 0.5 + r() * 1.8, f = 2100 + r() * 900, x = new Float32Array(Math.floor(0.45 * RATE));
         let ph = 0;
@@ -328,13 +353,14 @@ export function renderSound(name: SoundName): Rendered {
         place(d, x, at, r() * 1.6 - 0.8, 0.35);
       }
     });
-    // A ground full of people talking, joined up so that it loops.
+    // People talking, joined up so that it loops: over the hum of a full ground, or a few dozen in a quiet one.
     case 'murmur': {
       const len = 12, join = 1, end = len + join - 0.4;
-      const raw = crowd(len + join, 0.5, (d) => {
-        for (let i = 0; i < 30; i++) {
+      const raw = crowd(len + join, big ? 0.7 : 0.14, (d) => {
+        if (big) throng(d, r, 1.6, () => 1);
+        for (let i = 0; i < (big ? 24 : 12); i++) {
           // A handful sit near enough to pick out; the others are further round the ground.
-          const base = 95 + r() * 150, near = i < 6 ? 0.7 + 0.3 * r() : 0.12 + 0.25 * r(), pan = r() * 1.9 - 0.95;
+          const base = 95 + r() * 150, near = i < (big ? 5 : 2) ? 0.6 + 0.3 * r() : 0.12 + 0.25 * r(), pan = r() * 1.9 - 0.95;
           let t = r() * 1.5;
           while (t < end) {
             // A phrase of a few syllables, then a listen.
@@ -351,10 +377,10 @@ export function renderSound(name: SoundName): Rendered {
               voice(d, r, { at: t, len: l, gain: g, pan, hz: [p, p * 1.05, p * 0.92], from: v[Math.floor(r() * 4)], to: v[Math.floor(r() * 4)], breath: 0.15, attack: 0.015, release: 0.04 });
               t += l + r() * 0.06;
             }
-            t += 0.5 + r() * 2.2;
+            t += 0.5 + r() * (big ? 2.2 : 4);
           }
         }
-        rush(d, r, 500, 4000, 0.035, () => 1); // open air behind them
+        if (!big) throng(d, r, 0.12, () => 1); // open air behind them
       });
       const n = len * RATE, x = join * RATE;
       const loop = (d: Float32Array) => {
@@ -393,42 +419,59 @@ class Output {
   crowd = this.ctx.createGain();
   bed = this.ctx.createGain();
   private master = this.ctx.createGain();
-  private buffers = new Map<SoundName, AudioBuffer>();
-  private bedOn = false;
+  private buffers = new Map<string, AudioBuffer>();
+  /** The murmur playing, and which crowd it is. */
+  private murmur: { src: AudioBufferSourceNode; big: boolean } | null = null;
+  private big: boolean;
+  private todo: SoundName[] = [];
+  private working = 0;
   private sleep = 0;
 
-  constructor() {
+  constructor(big: boolean) {
+    this.big = big;
     const limit = this.ctx.createDynamicsCompressor();
     limit.threshold.value = -8; limit.knee.value = 6; limit.ratio.value = 8; limit.attack.value = 0.002; limit.release.value = 0.2;
     this.bed.gain.value = 0;
     for (const g of [this.fx, this.crowd, this.bed]) g.connect(this.master);
     this.master.connect(limit).connect(this.ctx.destination);
     this.master.gain.value = soundSettings.on ? soundSettings.volume ** 1.5 : 0;
-    // Work the sounds out a few at a time, so the first replay doesn't stutter.
-    const todo: SoundName[] = ['bounce', 'bat', 'block', 'gloves', 'pad', 'edge', 'nick', 'body', 'stumps', 'murmur', 'cheer', 'roar', 'ooh', 'appeal', 'clap'];
-    const next = () => { const n = todo.shift(); if (!n) return; this.buffer(n); if (n === 'murmur') this.startBed(); setTimeout(next, 30); };
-    setTimeout(next, 0);
+    this.prepare();
     document.addEventListener('visibilitychange', () => { if (document.hidden) void this.ctx.suspend(); });
   }
+  /** The size of crowd to be heard from now on. */
+  setCrowd(big: boolean) {
+    if (big === this.big) return;
+    this.big = big;
+    this.prepare();
+  }
+  /** Work the sounds out a few at a time, so the first replay doesn't stutter. */
+  private prepare() {
+    clearTimeout(this.working);
+    this.todo = ['bounce', 'bat', 'block', 'gloves', 'pad', 'edge', 'nick', 'body', 'stumps', 'murmur', 'cheer', 'roar', 'ooh', 'appeal', this.big ? 'clap' : 'polite'];
+    const next = () => { const n = this.todo.shift(); if (!n) return; this.buffer(n); if (n === 'murmur') this.startBed(); this.working = window.setTimeout(next, 30); };
+    this.working = window.setTimeout(next, 0);
+  }
   buffer(name: SoundName): AudioBuffer {
-    let b = this.buffers.get(name);
+    const key = CROWD.has(name) || name === 'murmur' ? `${name}${this.big ? '' : ' small'}` : name;
+    let b = this.buffers.get(key);
     if (!b) {
-      const s = renderSound(name);
+      const s = renderSound(name, this.big);
       b = this.ctx.createBuffer(s.right ? 2 : 1, s.data.length, s.rate);
       b.getChannelData(0).set(s.data);
       if (s.right) b.getChannelData(1).set(s.right);
-      this.buffers.set(name, b);
+      this.buffers.set(key, b);
     }
     return b;
   }
   /** The murmur, round and round. */
   private startBed() {
-    if (this.bedOn) return;
-    this.bedOn = true;
+    if (this.murmur?.big === this.big) return;
+    this.murmur?.src.stop();
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffer('murmur'); src.loop = true;
     src.connect(this.bed);
     src.start();
+    this.murmur = { src, big: this.big };
   }
   level() { this.glide(this.master.gain, soundSettings.on ? soundSettings.volume ** 1.5 : 0, 0.03); }
   glide(p: AudioParam, to: number, tau: number) {
@@ -448,16 +491,20 @@ export class ReplaySound {
   private ball: BallRecord | null = null;
   private tl: Timeline | null = null;
   private cues: Cue[] = [];
+  private big = true;
   private live = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
 
-  load(b: BallRecord, tl: Timeline) {
+  /** `people`: how many are in (a big crowd if left out). */
+  load(b: BallRecord, tl: Timeline, people?: number) {
     this.hush(0.3); // the last ball's cheers make way
     this.ball = b; this.tl = tl;
-    this.cues = soundCues(b, tl);
+    this.big = isBigCrowd(people);
+    this.cues = soundCues(b, tl, this.big);
   }
   play() {
     if (typeof AudioContext === 'undefined') return;
-    try { out ??= new Output(); } catch { return; } // no audio device
+    try { out ??= new Output(this.big); } catch { return; } // no audio device
+    out.setCrowd(this.big);
     out.wake();
   }
   /** The replay has moved from one time to another, at `rate` replay seconds a second. */
