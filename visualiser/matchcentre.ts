@@ -23,7 +23,7 @@ import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORD
   plannedBowler, planFor, withPrePlans, describePlan, ATTACK_LABELS, isTailEnder,
   aiTempo, partTimer, SHOUTS, SHOUT_OVERS, type ShoutId, liveShout, shoutsHeard, sendShout, shoutChance, shoutEffect, shoutFits, respectWord, NEW_COACH_RESPECT,
   type StandGoal, type GoalResult, type CoachNote, goalOptions, setGoal, goalProgress, standAfter, batterMood, viewAfter, declareOutlook,
-  type WicketSide, wicketFor,
+  type WicketSide, wicketFor, TALKS, type TalkId, talkDue, giveTalk, dayScore, dayWord,
   displayName, TRAITS, type TraitId, type Rope, ROUND_ROPE, ropeAt, fitField,
 } from '../src/engine/index.ts';
 
@@ -104,9 +104,38 @@ function maybeSessionSplash() {
   const from = sessionMark && sessionMark.matchOvers < match.matchOvers ? sessionMark : null;
   sessionMark = markSession(match);
   if (match.result) return; // the result card covers the end of the match
+  // Stumps: a chance to talk to the players. The tab isn't kept for lunch and tea.
+  const talk = talkDue(match);
+  if (sessTab === 'talk') sessTab = 'session';
   const tab = (id: string, label: string) => `<button data-sesstab="${id}" aria-pressed="${sessTab === id}">${label}</button>`;
-  openPlayerDialog(sessionTitle(match), `<div class="tabs" role="group" aria-label="What to show">${tab('session', 'This session')}${tab('state', 'State of the game')}</div>
-    <div data-sesspane="session"${sessTab === 'session' ? '' : ' hidden'}>${sessionHtml(match, from)}</div><div data-sesspane="state"${sessTab === 'state' ? '' : ' hidden'}>${stateHtml(match)}</div>`);
+  openPlayerDialog(sessionTitle(match), `<div class="tabs" role="group" aria-label="What to show">${tab('session', 'This session')}${tab('state', 'State of the game')}${talk ? tab('talk', 'Team talk') : ''}</div>
+    ${talk ? `<div class="talkcue"${sessTab === 'talk' ? ' hidden' : ''}><span>${icon('speech')}${esc(dayWord(dayScore(match)))}. The players are waiting to hear from you.</span><button class="go" data-sesstab="talk">Give a team talk</button></div>` : ''}
+    <div data-sesspane="session"${sessTab === 'session' ? '' : ' hidden'}>${sessionHtml(match, from)}</div><div data-sesspane="state"${sessTab === 'state' ? '' : ' hidden'}>${stateHtml(match)}</div>${talk ? `<div data-sesspane="talk"${sessTab === 'talk' ? '' : ' hidden'}>${talkHtml(match)}</div>` : ''}`);
+}
+
+/** The team talk at stumps: what to say, or how it went down. */
+function talkHtml(s: MatchState): string {
+  if (!talkDue(s)) {
+    const t = s.talk!;
+    const felt = Object.entries(t.felt).sort((a, b) => b[1] - a[1]);
+    const up = felt.filter(([, x]) => x >= 0.02), down = felt.filter(([, x]) => x <= -0.02).reverse();
+    const names = (l: [string, number][]) => l.slice(0, 3).map(([n]) => who(managed, n)).join(', ');
+    return `<div class="pressa said"><b>${esc(TALKS[t.id].label)}</b><span>\u201C${esc(TALKS[t.id].text)}\u201D</span></div>
+      <div class="pressreact" role="status"><h3>How it went down</h3><ul class="plain">
+        ${up.length ? `<li class="good">${icon('up')}<span><b>${up.length} fired up</b>, most of all ${names(up)}.</span></li>` : ''}
+        ${down.length ? `<li class="bad">${icon('down')}<span><b>${down.length} took it badly</b>, most of all ${names(down)}.</span></li>` : ''}
+        ${felt.length - up.length - down.length ? `<li><span>${felt.length - up.length - down.length} ${up.length || down.length ? 'other' : 'player'}${felt.length - up.length - down.length === 1 ? '' : 's'} barely noticed.</span></li>` : ''}</ul></div>
+      <p class="note">They carry it into tomorrow\u2019s play. It wears off through the day.</p>`;
+  }
+  const last = s.talk?.id;
+  return `<p><b>${esc(dayWord(dayScore(s)))}.</b> ${esc(respectWord(s.respect ?? NEW_COACH_RESPECT))}. What do you tell them?</p>
+    <div class="pressas" role="group" aria-label="Your team talk">${(Object.keys(TALKS) as TalkId[]).map((id) => `<button class="pressa" data-talk="${id}"><b>${esc(TALKS[id].label)}</b><span>\u201C${esc(TALKS[id].text)}\u201D</span><small>${esc(TALKS[id].effect)}${id === last ? '. You said this last night, so it will mean less' : ''}</small></button>`).join('')}</div>
+    <p class="note">One talk a night, and it\u2019s up to you: say nothing and nothing changes.</p>`;
+}
+/** Open the team talk from the match screen, after the summary has been closed. */
+function openTalk() {
+  if (busy || pending || !talkDue(match)) return;
+  openPlayerDialog('Team talk', `<div data-sesspane="talk">${talkHtml(match)}</div>`);
 }
 
 /** The tab last looked at in the session summary. */
@@ -630,6 +659,7 @@ function setButtons() {
   const canDeclare = two && battingIndex(match) === managed && !match.result && !match.awaiting && !pending;
   $('bDeclare').hidden = !canDeclare;
   ($('bDeclare') as HTMLButtonElement).disabled = busy;
+  $('bTalk').hidden = busy || !!pending || !talkDue(match);
   $('bShout').hidden = !weBat();
   ($('bShout') as HTMLButtonElement).disabled = busy;
   $('finish').hidden = !(match.result && !pending);
@@ -1946,6 +1976,7 @@ const TEMPLATE = `
         <button id="bWatch">${icon('eye')}Watch over</button>
         <button id="bOver" class="go">${icon('step')}Next over</button>
         <button id="bShout" aria-haspopup="true" title="Send a message out to the batters">${icon('speech')}Message</button>
+        <button id="bTalk" title="Talk to your players before tomorrow" hidden>${icon('users')}Team talk</button>
         <button id="bDeclare" class="warn">${icon('flag')}Declare</button>
       </div>
       <div class="busy" id="busy"></div>
@@ -2033,8 +2064,18 @@ function wire() {
     const stab = (e.target as HTMLElement).closest('[data-sesstab]');
     if (stab) {
       sessTab = stab.getAttribute('data-sesstab')!;
-      for (const b of document.querySelectorAll('[data-sesstab]')) b.setAttribute('aria-pressed', String(b === stab));
+      for (const b of document.querySelectorAll('.tabs [data-sesstab]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-sesstab') === sessTab));
+      for (const c of document.querySelectorAll<HTMLElement>('.talkcue')) c.hidden = sessTab === 'talk' || !talkDue(match);
       for (const p of document.querySelectorAll<HTMLElement>('[data-sesspane]')) p.hidden = p.dataset.sesspane !== sessTab;
+      return;
+    }
+    const say = (e.target as HTMLElement).closest<HTMLElement>('[data-talk]');
+    if (say) {
+      if (busy || pending || !talkDue(match)) return;
+      match = giveTalk(match, say.dataset.talk as TalkId);
+      const pane = document.querySelector('[data-sesspane="talk"]');
+      if (pane) pane.innerHTML = talkHtml(match);
+      setButtons(); renderAll(); changed();
       return;
     }
     const el = (e.target as HTMLElement).closest('[data-who]');
@@ -2067,6 +2108,7 @@ function wire() {
   $('bMatch').addEventListener('click', () => simulate(10000, false, 'match', false));
   $('bDeclare').addEventListener('click', openDeclare);
   $('decNo').addEventListener('click', () => ($('decDlg') as HTMLDialogElement).close());
+  $('bTalk').addEventListener('click', openTalk);
   $('bShout').addEventListener('click', (e) => { stopWatch(); openShouts(e.currentTarget as HTMLElement); });
   $('shoutMenu').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-shout]'); if (b) { closeMenu('shoutMenu'); shoutNow(b.getAttribute('data-shout') as ShoutId); } });
   liveTips($('boardCard')); liveTips($('playbar'));

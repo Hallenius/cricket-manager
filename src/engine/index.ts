@@ -34,6 +34,7 @@ export * from './match/gambits.ts';
 export * from './match/umpires.ts';
 export * from './match/match.ts';
 export * from './match/dressingroom.ts';
+export * from './match/teamtalk.ts';
 export * from './match/prematch.ts';
 export * from './batting/skills.ts';
 export * from './physics/stumps.ts';

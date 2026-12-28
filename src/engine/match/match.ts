@@ -4,6 +4,7 @@ import { bowlLift, liftAt } from '../players/positions.ts';
 import { type CaptainMind, captainNous } from '../players/tactical.ts';
 import { gambitFor, isSet } from './gambits.ts';
 import { matchUp, planAgainst, readChance, viewBatter } from './tactics.ts';
+import { type TeamTalk, talkLift } from './teamtalk.ts';
 import { type CoachEye, type CoachNote, type GoalResult, type SentShout, type ShoutId, type StandGoal, coachWatch, settleStand } from './dressingroom.ts';
 import { REVIEWS, type Umpire, type Umpiring } from './umpires.ts';
 import type { Tempo, Stance, BattingPlan } from '../batting/shots.ts';
@@ -344,6 +345,9 @@ export interface MatchState {
   /** The last message sent out to the batters, and the overs of the match any were sent in. */
   shout?: SentShout;
   shoutsAt?: number[];
+  /** The last team talk at stumps, and what all of the match's talks have added up to for each player (by id). */
+  talk?: TeamTalk;
+  talked?: Record<string, number>;
   /** The goal set for the stand (or the session), and how earlier ones went. */
   goal?: StandGoal;
   goals?: GoalResult[];
@@ -821,7 +825,7 @@ export function playNextOver(s0: MatchState, opts: NextOverOptions = {}, changes
     otherEnd: undefined,
     roundTo: newAngle(s, bowlerP),
     tempoByRole: roleTempos(battingSide(s)),
-    rapport: s.rapport,
+    rapport: s.rapport, talk: managedBats ? talkLift(s) : undefined,
     nightwatch: oversToStumps(s) <= 8 && s.format.inningsPerSide === 2
       ? (managedBats ? opts.batting?.nightwatch : captainNous(mindOf(captainOf(battingSide(s)))) > 0.25 ? nightwatchCandidate(s) : undefined)
       : undefined,

@@ -97,6 +97,8 @@ export interface FixtureResult {
   decisions?: UmpireLog[];
   /** Who got hurt, and for how long. */
   injuries?: MatchInjury[];
+  /** What the manager's team talks at stumps added up to for each player (by id). */
+  talked?: Record<string, number>;
 }
 
 /** Every match with a result, or still to come, in the season: the Shield and Australia's Tests. */
@@ -481,6 +483,7 @@ export function resultFrom(m: MatchState): FixtureResult {
     skills: matchSkills(m),
     ...(m.umpires ? { umpires: m.umpires, decisions: m.decisions ?? [] } : {}),
     ...(injuries ? { injuries } : {}),
+    ...(m.talked ? { talked: m.talked } : {}),
   };
 }
 

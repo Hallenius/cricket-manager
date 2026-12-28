@@ -393,6 +393,8 @@ export interface InningsState {
   roundTo?: string[];
   /** The manager's message each batter has taken in (by name). */
   shouts?: Record<string, ShoutId>;
+  /** Confidence carried from last night's team talk (by name). */
+  talk?: Record<string, number>;
   /** Extra confidence from a goal reached, or lost from one missed (by name): fades each over. */
   lift?: Record<string, number>;
   /** Each batter's last few balls: runs, or -1 for beaten or edged. */
@@ -785,7 +787,7 @@ export function simulateOver(state: InningsState, seed: number, opts: OverOption
     // An odd field to a set batter: something new to work out.
     const gambit = GAMBITS[vsPlan.strategy.name] ? vsPlan.strategy.name : undefined;
     const doubt = gambit ? gambitDoubt(sm.tactical ?? 10, sm.composure) : 0;
-    const spirits = (told.confidence ?? 0) + (s.lift?.[striker.name] ?? 0);
+    const spirits = (told.confidence ?? 0) + (s.lift?.[striker.name] ?? 0) + (s.talk?.[striker.name] ?? 0);
     const batterNow: MockBatter = { ...helped, ...(told.pull && helped.shots ? { shots: { ...helped.shots, backFoot: { ...helped.shots.backFoot, pull: Math.min(20, helped.shots.backFoot.pull + told.pull) } } } : {}), mental: sm, confidence: Math.max(0, confidenceFor(striker.form, start.eyeBalls, liftAt(striker.spot, Object.keys(card).indexOf(striker.name) + 1)) - lapse - shaken - rusty - doubt + spirits), fatigue: Math.pow(1 - (s.batterEnergy?.[striker.name] ?? 1), 1.4), plan: s.battingPlan };
     const misread = variation && vRng.next() < clamp(0.12 + 0.45 * mu(deliverySkill(s.bowler, choice.ball.type)) - 0.3 * mu(helped.skill) - 0.12 * mu(sm.anticipation), 0.02, 0.6);
     // An aggressive quick intimidates; short balls more so.

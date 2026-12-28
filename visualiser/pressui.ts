@@ -11,7 +11,7 @@ const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', 
 /** A player's morale as a pill. */
 export function moraleTag(s: Season, p: Player): string {
   const w = moraleWord(moraleOf(s, p.id));
-  return `<span class="mood ${w.tone}" title="Morale: what they make of what you say in the press. It carries into their form on match day, and settles back after each match.">${w.label}</span>`;
+  return `<span class="mood ${w.tone}" title="Morale: what they make of what you say, in the press and at stumps. It carries into their form on match day, and settles back after each match.">${w.label}</span>`;
 }
 
 /** The squad's morale in a word. An average moves less than any one player, so it takes less to say so. */
@@ -125,6 +125,6 @@ export function mediaHtml(s: Season, live: boolean): string {
       <details><summary>What you said</summary>${c.questions.map((q) => `<p class="small"><span class="muted">${esc(q.text)}</span><br>\u201C${esc(q.answers[q.chosen!].text)}\u201D</p>`).join('')}</details></li>`).join('')}</ul>` : '<p class="muted">You haven\u2019t made the papers yet.</p>'}</div>
   <div><div class="card"><h2>${icon('users')}The dressing room</h2><p>Squad morale: <span class="mood ${all.tone}">${all.label}</span></p><p>${esc(respectWord(standing))}.</p>
       ${happy.length ? `<h3>In good spirits</h3>${list(happy.slice(0, 6))}` : ''}${low.length ? `<h3>Not happy</h3>${list(low.slice(0, 6))}` : ''}
-      <p class="muted small">What you say changes how players feel. A happy player starts a match in better form, by up to two points, and bowlers start surer of themselves. An unhappy one goes the other way. It settles back after each match. Determined and ambitious players can take a public challenge; others take it badly.</p></div>
+      <p class="muted small">What you say in press conferences and team talks changes how players feel. A happy player starts a match in better form, by up to two points, and bowlers start surer of themselves. An unhappy one goes the other way. It settles back after each match. Determined and ambitious players can take a public challenge; others take it badly.</p></div>
     <div class="card"><h2>${icon('flag')}Around the league</h2>${league.length ? `<ul class="plain headlines">${league.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : '<p class="muted">No matches played yet.</p>'}</div></div></div>`;
 }

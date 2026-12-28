@@ -3,7 +3,8 @@
  * the players make of the answers.
  *
  * - Every player in the manager's squad has a morale (-1 to 1, 0 is steady). Only
- *   the manager's answers move it, and it settles back a little after each match.
+ *   the manager's words move it, here and in team talks (teamtalk.ts), and it
+ *   settles back a little after each match.
  *   It carries into the next match as form and, for bowlers, confidence
  *   (`moraleForm`, `moraleConfidence`; used by startFixture).
  * - Players hear the same words differently. Public criticism spurs on the
@@ -18,6 +19,7 @@
  */
 import { clamp } from '../physics/math.ts';
 import { type Rng, createRng, deriveSeed } from '../physics/rng.ts';
+import { nerve, steel, talkMorale } from '../match/teamtalk.ts';
 import { mentalOf } from '../players/mental.ts';
 import type { Player } from '../players/player.ts';
 import { AUS_TEAM } from './nations.ts';
@@ -109,16 +111,8 @@ export function squadMorale(s: Season): number {
   return ps.length ? ps.reduce((t, p) => t + moraleOf(s, p.id), 0) / ps.length : 0;
 }
 
-/** 1..20 to -0.9..1, around the average player. */
 const off = (a: number) => (a - 10) / 10;
-const personality = (p: Player) => p.dev?.personality ?? { ambition: 10, loyalty: 10, pressure: 10, bigMoments: 10, professionalism: 10 };
-/** How well a player takes a public prod: Determination, Ambition and handling pressure. */
-export function steel(p: Player): number {
-  const d = personality(p);
-  return off((mentalOf(p.mental).determination * 2 + d.ambition + d.pressure) / 4);
-}
-/** How much they enjoy the spotlight. */
-const nerve = (p: Player) => off((personality(p).pressure + personality(p).bigMoments) / 2);
+const personality = (p: Player) => p.dev?.personality ?? { ambition: 10, loyalty: 10 };
 
 /**
  * What an answer does to a player's morale. `about` is the player it was about,
@@ -552,14 +546,15 @@ export function sendAssistant(s: Season): Season {
 
 // ---------------------------------------------------------------- moving on
 export const PROMISE_KEPT = 0.05, PROMISE_BROKEN = 0.07;
-/** After one of the manager's matches: morale settles, and a promise to win is kept or broken (a draw lets it drop). */
+/** After one of the manager's matches: morale settles, the team talks leave their mark, and a promise to win is kept or broken (a draw lets it drop). */
 export function mediaAfterResult(s: Season, f: Fixture): Season {
-  if (!s.media || !f.result || !involves(f, s.managed)) return s;
+  if ((!s.media && !f.result?.talked) || !f.result || !involves(f, s.managed)) return s;
   const { promise, promised: _p, open: _o, ...m } = mediaOf(s);
   const res = promise === f.id ? outcome(s, f) : 0;
   const morale: Record<string, number> = {};
   for (const p of squadOf(s, s.managed).players) {
-    const v = round3(push((m.morale[p.id] ?? 0) * MORALE_KEPT, res > 0 ? PROMISE_KEPT : res < 0 ? -PROMISE_BROKEN : 0));
+    const said = (res > 0 ? PROMISE_KEPT : res < 0 ? -PROMISE_BROKEN : 0) + talkMorale(f.result.talked?.[p.id] ?? 0);
+    const v = round3(push((m.morale[p.id] ?? 0) * MORALE_KEPT, said));
     if (Math.abs(v) >= 0.01) morale[p.id] = v;
   }
   const standing = round3(clamp(m.standing * STANDING_KEPT + (res > 0 ? 0.03 : res < 0 ? -0.04 : 0), -STANDING_MAX, STANDING_MAX));
