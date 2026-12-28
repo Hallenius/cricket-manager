@@ -1,3 +1,4 @@
+import { type BallTrack, addToTrack } from './track.ts';
 import type { Rope } from './rope.ts';
 import { clamp } from '../physics/math.ts';
 import { bowlLift, liftAt } from '../players/positions.ts';
@@ -307,6 +308,8 @@ export interface MatchState {
   /** Wicket balls in full, for replays (only when keepReplays). */
   replays?: { innings: number; ball: BallRecord }[];
   keepReplays?: boolean;
+  /** Every ball in a few numbers, for the replay graphics (only when keepReplays). */
+  track?: BallTrack;
   venue?: string;
   innings: InningsState;
   summaries: InningsSummary[];
@@ -969,6 +972,7 @@ export function playNextOver(s0: MatchState, opts: NextOverOptions = {}, changes
       endOfOver: last ? `End of over ${after.overs}: ${over.runs} run${over.runs === 1 ? '' : 's'}${over.wickets ? `, ${over.wickets} wicket${over.wickets > 1 ? 's' : ''}` : ''}${over.maiden ? ' (maiden)' : ''}. ${battingSide(s).name} ${after.runs}/${after.wickets}. ${bowler.name} ${Math.floor(fig.balls / 6)}${fig.balls % 6 ? `.${fig.balls % 6}` : ''}-${fig.maidens + (over.maiden ? 1 : 0)}-${fig.runs}-${fig.wickets}.` : undefined,
     });
   });
+  if (s.keepReplays) s.track = addToTrack(s.track, s.inningsNo, over.balls);
   if (over.maiden) fig.maidens++;
   s.wicketStreak = streak;
   s.milestones = ms;
