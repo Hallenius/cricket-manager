@@ -319,8 +319,8 @@ export function renderSound(name: SoundName, big = true): Rendered {
       }
     });
     case 'ooh': return crowd(2, big ? 0.55 : 0.35, (d) => {
-      shout(d, r, { n: big ? 40 : 9, len: 1.6, spread: 0.3, from: ['oo', 'ow'], to: 'oo', low: 120, high: 330, bend: [1.18, 0.75], gain: 1, breath: 0.3 });
-      if (big) throng(d, r, 3, (t) => Math.min(1, t / 0.2) * Math.exp(-Math.max(0, t - 0.5) / 0.4));
+      shout(d, r, { n: big ? 40 : 30, len: 1.6, spread: 0.3, from: ['oo', 'ow'], to: 'oo', low: 120, high: 330, bend: [1.18, 0.75], gain: 1, breath: 0.3 });
+      throng(d, r, big ? 3 : 2.5, (t) => Math.min(1, t / 0.2) * Math.exp(-Math.max(0, t - 0.5) / 0.4));
     });
     // A ripple of applause from the members.
     case 'polite': return crowd(4, 0.7, (d) => applause(d, r, { people: 34, rise: 0.7, hold: 1.2, fade: 0.6, gain: 1 }));
@@ -331,11 +331,12 @@ export function renderSound(name: SoundName, big = true): Rendered {
       applause(d, r, { people: 110, rise: 0.8, hold: 1.8, fade: 0.8, gain: 1.1 });
     }) : crowd(4.5, 0.5, (d) => {
       applause(d, r, { people: 60, rise: 0.6, hold: 1.8, fade: 0.8, gain: 1.6 });
-      shout(d, r, { n: 5, len: 0.8, spread: 0.7, from: ['ah', 'eh'], to: 'ah', low: 130, high: 320, bend: [1.25, 0.95], gain: 0.7, breath: 0.2 });
+      throng(d, r, 1.2, (t) => Math.min(1, t / 0.4) * Math.exp(-Math.max(0, t - 0.9) / 0.6));
     });
     case 'roar': return crowd(5.5, big ? 0.95 : 0.65, (d) => {
       if (!big) { // the players and a few dozen in the stand
-        shout(d, r, { n: 16, len: 1.6, spread: 0.4, from: ['ah', 'eh', 'at'], to: 'ah', low: 130, high: 420, bend: [1.4, 1], gain: 1, breath: 0.18 });
+        throng(d, r, 3, (t) => Math.min(1, t / 0.25) * Math.exp(-Math.max(0, t - 0.8) / 0.6));
+        shout(d, r, { n: 36, len: 1.6, spread: 0.35, from: ['ah', 'eh', 'at'], to: 'ah', low: 130, high: 420, bend: [1.4, 1], gain: 0.55, breath: 0.25 });
         applause(d, r, { people: 65, rise: 0.8, hold: 2.4, fade: 0.8, gain: 1.6 });
         return;
       }
@@ -353,14 +354,21 @@ export function renderSound(name: SoundName, big = true): Rendered {
         place(d, x, at, r() * 1.6 - 0.8, 0.35);
       }
     });
-    // People talking, joined up so that it loops: over the hum of a full ground, or a few dozen in a quiet one.
+    // People talking, joined up so that it loops: over the hum of a full ground. A quiet one has no separate voices.
     case 'murmur': {
       const len = 12, join = 1, end = len + join - 0.4;
-      const raw = crowd(len + join, big ? 0.7 : 0.14, (d) => {
-        if (big) throng(d, r, 1.6, () => 1);
-        for (let i = 0; i < (big ? 24 : 12); i++) {
+      const raw = crowd(len + join, big ? 0.7 : 0.1, (d) => {
+        if (!big) {
+          // Too few people to hide behind each other: made-up voices would stand out as stuttering, so there
+          // are none, only the soft wash of distant talk and the open air.
+          throng(d, r, 0.3, () => 1);
+          for (const side of [d.l, d.r]) burst(side, RATE, r, 0, 150, 700, 1e6, 0.6, 0.01);
+          return;
+        }
+        throng(d, r, 1.6, () => 1);
+        for (let i = 0; i < 24; i++) {
           // A handful sit near enough to pick out; the others are further round the ground.
-          const base = 95 + r() * 150, near = i < (big ? 5 : 2) ? 0.6 + 0.3 * r() : 0.12 + 0.25 * r(), pan = r() * 1.9 - 0.95;
+          const base = 95 + r() * 150, near = i < 5 ? 0.6 + 0.3 * r() : 0.12 + 0.25 * r(), pan = r() * 1.9 - 0.95;
           let t = r() * 1.5;
           while (t < end) {
             // A phrase of a few syllables, then a listen.
@@ -377,10 +385,9 @@ export function renderSound(name: SoundName, big = true): Rendered {
               voice(d, r, { at: t, len: l, gain: g, pan, hz: [p, p * 1.05, p * 0.92], from: v[Math.floor(r() * 4)], to: v[Math.floor(r() * 4)], breath: 0.15, attack: 0.015, release: 0.04 });
               t += l + r() * 0.06;
             }
-            t += 0.5 + r() * (big ? 2.2 : 4);
+            t += 0.5 + r() * 2.2;
           }
         }
-        if (!big) throng(d, r, 0.12, () => 1); // open air behind them
       });
       const n = len * RATE, x = join * RATE;
       const loop = (d: Float32Array) => {
