@@ -8,6 +8,7 @@ import { createReplay, Replay3D, CAMERA_LABELS, type CameraName } from './replay
 import type { ReplayView } from './replaytimeline.ts';
 import { setSound, soundSettings } from './replaysound.ts';
 import { type Highlight, type HighlightLevel, type ReelSpan, highlightAt, highlightTag, isHighlight, pickReel } from './highlights.ts';
+import { GRAPHICS, RUN_COLOURS, graphicContext, graphicFor, graphicHtml, type Graphic } from './tvgraphics.ts';
 import { icon } from './icons.ts';
 import { fallText, scoreOrder, scoresIn, setScoreOrder, teamScore, teamScoreFor } from './scores.ts';
 import { POS_TH, posTd } from './sorttable.ts';
@@ -601,6 +602,7 @@ async function simulate(n: number, untilWicket = false, stop: SimStop = 'session
     // Highlights mode: show each big moment of the over before the scoreboard gives it away.
     let stopAt = w >= 0 && stopOnWicket ? w + 1 : 0;
     if (live && !live.runOn) {
+      showingOver = next;
       for (let k = 0; k < (stopAt || balls.length); k++) {
         if (!isHighlight(balls[k], hl.level)) continue;
         const r = await showLive(highlightAt(prev, balls, k));
@@ -608,6 +610,7 @@ async function simulate(n: number, untilWicket = false, stop: SimStop = 'session
         if (r === 'runOn') break;
       }
       const end = stopAt || balls.length;
+      showingOver = null;
       liveScore(highlightAt(prev, balls, end - 1));
     }
     if (stopAt) {
@@ -1522,8 +1525,6 @@ function renderAll(flash = false) {
 }
 
 // ---------------------------------------------------------------- the ground
-/** Wagon wheel colours by runs: 1 white, 2 sky blue, 3 green, 4 gold, 6 pink. */
-const RUN_COLOURS: Record<number, string> = { 1: '#f3f1e8', 2: '#7cc4ff', 3: '#7fd69a', 4: '#ffd34d', 5: '#ffd34d', 6: '#ff6b9a' };
 function fit(c: HTMLCanvasElement) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = c.clientWidth, h = c.clientHeight;
@@ -1762,6 +1763,7 @@ function syncReplayUi() {
   const sc = $('rpScrub') as HTMLInputElement;
   sc.min = String(replay.start); sc.max = String(replay.end); sc.value = String(replay.time);
   $('rpTime').textContent = fmtT(replay.time);
+  syncGraphic();
 }
 /** The sound button and volume: only the 3D view has sound. */
 function syncSoundUi() {
@@ -1773,12 +1775,62 @@ function openReplay(innings: number, label: string) {
   const ball = replayFor(innings, label);
   if (ball) openReplayBall(ball, innings);
 }
+// ---------------------------------------------------------------- TV graphics over the replay
+/** Whether a graphic comes up by itself at the end of a replay. Remembered on this device. */
+const TV_KEY = 'cricket-manager-tv-graphics';
+let tvAuto = true;
+try { tvAuto = localStorage.getItem(TV_KEY) !== 'off'; } catch { /* storage unavailable */ }
+/** The ball in the replay window, the graphic asked for with a button, and what's drawn now. */
+let tvBall: { ball: BallRecord; innings: number } | null = null;
+let tvPick: Graphic | null = null;
+let tvShown = '';
+/** Taken down by hand: stays down until the ball is played again. */
+let tvOff = false;
+/** The over highlights mode is showing: it isn't part of `match` until its clips are done. */
+let showingOver: MatchState | null = null;
+
+function tvContext() {
+  if (!tvBall) return null;
+  const s = showingOver ?? pending?.next ?? match, bi = s.inningsTeams[tvBall.innings] ?? 0;
+  const side = (t: number) => ({ short: teamShort(t), colour: teamColour(t) });
+  // A highlight's own ball only counts once the clip has got to it.
+  return graphicContext(s.track, tvBall.innings, tvBall.ball, !show || show.revealed, { rope: match.rope, teams: { batting: side(bi), bowling: side(1 - bi) } });
+}
+/** Put up whichever graphic was asked for, or the one that suits the ball once it's over. */
+function syncGraphic() {
+  if (!replay || !tvBall) return;
+  const over = replay.time >= replay.end - 1e-3;
+  if (!over) tvOff = false;
+  // Watching an over live, only the big moments get one: a graphic after every dot ball would slow it down.
+  const quiet = !!liveShow?.over && !isHighlight(tvBall.ball, 'big');
+  const want = tvPick ?? (tvAuto && over && !tvOff && !quiet ? 'auto' : '');
+  const key = want && `${want}|${tvBall.innings}|${tvBall.ball.label}|${!show || show.revealed}`;
+  if (key === tvShown) return;
+  tvShown = key;
+  const c = want ? tvContext() : null;
+  const kind = c && (want === 'auto' ? graphicFor(c) : want as Graphic);
+  $('rpTv').innerHTML = c && kind ? graphicHtml(kind, c) : '';
+  $('rpStage').classList.toggle('hastv', !!kind);
+  for (const b of $('rpTvBtns').querySelectorAll<HTMLElement>('[data-tv]')) b.setAttribute('aria-pressed', String(b.dataset.tv === kind));
+}
+/** A new ball in the replay window: clear the last one's graphic. */
+function newGraphic(ball: BallRecord, innings: number) {
+  tvBall = { ball, innings }; tvShown = ''; tvPick = null; tvOff = false;
+  $('rpTv').innerHTML = '';
+  $('rpStage').classList.remove('hastv');
+  // A match saved before balls were tracked has nothing to draw from.
+  const none = !tvContext();
+  for (const b of $('rpTvBtns').querySelectorAll<HTMLButtonElement>('[data-tv]')) { b.disabled = none; b.setAttribute('aria-pressed', 'false'); }
+  $('rpTvNone').hidden = !none;
+}
+
 /** The ball's commentary, which already opens with its label. */
 const ballTitle = (b: BallRecord) => (b.commentary.startsWith(`${b.label} `) ? b.commentary : `${b.label}: ${b.commentary}`);
 /** Show any ball in the 3D view. */
 function openReplayBall(ball: BallRecord, innings: number, from?: number) {
   const dlg = $('replay') as HTMLDialogElement;
   $('rpTitle').textContent = ballTitle(ball);
+  newGraphic(ball, innings);
   if (!dlg.open) dlg.showModal();
   if (!replay) {
     const made = createReplay($('rpCanvas') as HTMLCanvasElement, () => {
@@ -1848,6 +1900,8 @@ let liveShow: LiveShow | null = null;
 /** The replay speed to go back to afterwards. */
 let ownSpeed: string | null = null;
 const HOLD_MS = 1300;
+/** Longer when there's a graphic to read. */
+const TV_HOLD_MS = 3500;
 const dialogOpen = () => ($('replay') as HTMLDialogElement).open;
 
 function startClip() {
@@ -1889,6 +1943,7 @@ function reveal() {
   f.textContent = highlightTag(h.ball);
   f.className = `rpflash ${h.ball.outcome.wicket ? 'w' : ''}`;
   f.hidden = false;
+  syncGraphic();
 }
 /** Follow the replay: reveal the result near the end, then hold for a moment and move on. */
 function showTick() {
@@ -1896,7 +1951,7 @@ function showTick() {
   if (replay.time >= replay.end - 0.7) reveal();
   if (replay.time < replay.end - 1e-3 || show.timer) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // no animation: leave longer to look
-  show.timer = window.setTimeout(nextClip, still ? 3000 : HOLD_MS);
+  show.timer = window.setTimeout(nextClip, tvShown ? (still ? 4500 : TV_HOLD_MS) : still ? 3000 : HOLD_MS);
 }
 /** Pausing, scrubbing or playing again calls off the move to the next clip. */
 function holdClip() { if (show) { clearTimeout(show.timer); show.timer = 0; } }
@@ -2033,7 +2088,7 @@ const TEMPLATE = `
   <div class="bar"><button id="decNo">Bat on</button><button id="decYes" class="warn">Declare</button></div></dialog>
 <dialog id="replay" aria-labelledby="rpTitle">
   <div class="rphead"><h2 id="rpTitle">Replay</h2><button id="rpClose" aria-label="Close replay">${icon('close').replace('class="ic"', 'class="ic solo"')}</button></div>
-  <div class="rpstage"><canvas id="rpCanvas"></canvas><div class="rpscore" id="rpScore"></div><div class="rpflash" id="rpFlash" role="status" hidden></div><div class="rpcap" id="rpCap"><span id="rpWhat"></span><b id="rpCamName"></b></div></div>
+  <div class="rpstage" id="rpStage"><canvas id="rpCanvas"></canvas><div class="rpscore" id="rpScore"></div><div class="rpflash" id="rpFlash" role="status" hidden></div><div class="rpcap" id="rpCap"><span id="rpWhat"></span><b id="rpCamName"></b></div><div class="rptv" id="rpTv"></div></div>
   <div class="bar rpreel" id="rpReel" hidden>
     <button id="rpPrev">${icon('back')}Previous</button><button id="rpNext" class="go">Next</button>
     <button id="rpRunOn"></button>
@@ -2046,6 +2101,11 @@ const TEMPLATE = `
     <div class="sel inline"><label for="rpSpeed">Speed</label><select id="rpSpeed"><option value="1">Real time</option><option value="0.5" selected>Half speed</option><option value="0.2">Slow motion</option></select></div>
     <div class="sel inline rpsound" id="rpSound"><button id="rpMute"></button><input type="range" id="rpVol" min="0" max="1" step="0.05" aria-label="Sound volume"></div>
     <span class="note" id="rpHint">Drag to look around, scroll to zoom.</span>
+  </div>
+  <div class="bar rptvbar"><span class="lbl">Graphics</span>
+    <span class="seg" id="rpTvBtns" role="group" aria-label="Show a graphic">${Object.entries(GRAPHICS).map(([k, l]) => `<button data-tv="${k}" aria-pressed="false">${l}</button>`).join('')}</span>
+    <label class="switch" title="Bring up the graphic that suits the ball when its replay ends"><input type="checkbox" role="switch" id="rpTvAuto"><span>Show automatically</span></label>
+    <span class="note" id="rpTvNone" hidden>No graphics for this ball: it was bowled before the game kept the data for them.</span>
   </div>
 </dialog>`;
 
@@ -2157,6 +2217,18 @@ function wire() {
     syncReplayUi();
   });
   $('rpScrub').addEventListener('input', (e) => { if (!replay) return; holdClip(); replay.stop(); replay.seek(Number((e.target as HTMLInputElement).value)); syncReplayUi(); });
+  ($('rpTvAuto') as HTMLInputElement).checked = tvAuto;
+  $('rpTvAuto').addEventListener('change', (e) => { tvAuto = (e.target as HTMLInputElement).checked; try { localStorage.setItem(TV_KEY, tvAuto ? 'on' : 'off'); } catch { /* storage unavailable */ } syncGraphic(); });
+  $('rpTvBtns').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tv]');
+    if (!b) return;
+    // Pressing the one that's up takes it down; reading one calls off the move to the next clip.
+    const off = b.getAttribute('aria-pressed') === 'true';
+    holdClip();
+    tvPick = off ? null : b.dataset.tv as Graphic;
+    tvOff = off;
+    syncGraphic();
+  });
   $('rpMute').addEventListener('click', () => { setSound({ on: !soundSettings.on }); syncSoundUi(); });
   $('rpVol').addEventListener('input', (e) => { setSound({ on: true, volume: Number((e.target as HTMLInputElement).value) }); syncSoundUi(); });
   syncSoundUi();

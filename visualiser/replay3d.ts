@@ -15,6 +15,7 @@ import { Post } from './post3d.ts';
 import { ballShape } from './procgeo.ts';
 import { ballMaps } from './proctex.ts';
 import { Take, solid } from './fieldmotion.ts';
+import { followShot } from './followcam.ts';
 import { BowlAction } from './bowlaction.ts';
 import { Swing, type SwingFrame } from './batswing.ts';
 import { Replay2D } from './replay2d.ts';
@@ -496,14 +497,7 @@ export class Replay3D implements ReplayView {
         const g = ground(ballNow);
         return { pos: V(MID - 58, 0, 62), tgt: mixV(V(MID + 4, 0, 0), g, 0.45), fov: 44, label: 'Aerial' };
       }
-      case 'follow': {
-        // High behind the bowler's arm, panning with the ball (looking a little ahead of it).
-        const a = E(at(tl.path, t - 0.2)), c = E(at(tl.path, t + 0.35));
-        const g = ground(a.add(ballNow).add(c).divideScalar(3));
-        const far = Math.hypot(g.x - X, g.y);
-        const k = smooth((t - tl.contactT - 0.12) / 0.5);
-        return { pos: V(-34, -g.y * 0.12, 24), tgt: mixV(V(X - 5, 0, 0.5), g, 0.3 + 0.4 * k), fov: 19 + Math.min(27, far * 0.5), label: 'Wide' };
-      }
+      case 'follow': return followShot(tl, t, ballNow);
       case 'catch': {
         const c = E(tl.catchAt!);
         const from = V(X - 1, 0, 0);
