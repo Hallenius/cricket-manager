@@ -53,7 +53,7 @@ function recordHtml(s: Season, r: BatRecord): string {
   for (const o of r.outs) kinds[o.kind] = (kinds[o.kind] ?? 0) + 1;
   const log = [...r.outs].reverse().map((o) => `<tr><td>${esc(seasonName(s, o.year))}</td><td>${esc(cap(o.kind))}${o.at && o.at !== 'keeper' ? ` <span class="muted">(${PLACES[o.at].toLowerCase()})</span>` : ''}</td>${o.kind === 'run out' ? '<td colspan="3"></td>'
     : `<td>${esc(styleName(o))}</td><td>${esc(cap(lengthName(o)))}, ${LINES.find(([k]) => k === o.line)![1].toLowerCase()}${o.move ? `, moving ${o.move}` : ''}</td><td>${esc(shotName(o.shot))}</td>`}<td class="r">${o.balls}</td></tr>`).join('');
-  return `<p class="muted small">${r.inns} innings, ${r.runs} runs, out ${r.outs.length} times, average ${(r.runs / r.outs.length).toFixed(1)}. Hover or tap a bar to compare with the league.</p>
+  return `<p class="muted small">${r.inns} innings, ${r.runs} runs, out ${r.outs.length} times${r.seasons > 1 ? ` over ${r.seasons} seasons` : ''}, average ${(r.runs / r.outs.length).toFixed(1)}. Hover or tap a bar to compare with the league.</p>
     <div class="zones">${outMap(outs, 'pace')}${outMap(outs, 'spin')}</div>
     <div class="grid2 tight"><div><h4>How they get out</h4>${kindsPie(kinds, 'Modes of dismissal', 'times out')}</div>
       ${countBars('Shot they were playing', outs, all, (o) => shotName(o.shot))}
@@ -110,7 +110,7 @@ export function viewsHtml(s: Season, team: number, p: Player): string {
   const j = scoutOn(s, team);
   if (!j) return `<p class="muted small">${scoutsUnlocked(s.year) ? 'You have no scouts, so nobody has a view.' : 'No scouts until your second season.'} Their dismissals are in their profile: see what you can spot.</p>`;
   const v = scoutViews(s, team, p, j), known = knowledge(s, team, p) >= FULLY_KNOWN;
-  if (!v.length) return `<p class="muted small">${esc(j.name)} ${known ? 'can\u2019t see an obvious way through.' : 'has nothing to go on yet.'}</p>`;
+  if (!v.length) return `<p class="muted small">${esc(j.name)} ${known ? 'can\u2019t see an obvious way through.' : 'hasn\u2019t worked them out yet.'}</p>`;
   return `<ul class="scout">${v.map((x) => `<li class="${x.sure ? 'weak' : 'info'}"><span class="tag">${x.sure ? 'Confident' : 'Hunch'}</span>${esc(p.name)} ${esc(x.text)}</li>`).join('')}</ul><p class="muted small">In ${esc(j.name)}\u2019s opinion${s.managed === AUS_TEAM ? '' : ` (judgement ${Math.round(j.judgement)})`}.</p>`;
 }
 
@@ -124,7 +124,7 @@ export function coachCardHtml(s: Season): string {
 }
 
 // ---------------------------------------------------------------- the pre-match plan
-export const suggestionText = (x: Suggestion) => [x.plan.attack && ATTACK_LABELS[x.plan.attack], x.plan.strategy, x.plan.field && `${x.plan.field} field`].filter(Boolean).join(', ');
+export const suggestionText = (x: Suggestion) => [x.plan.attack && ATTACK_LABELS[x.plan.attack], x.plan.strategy, x.plan.field && `field: ${x.plan.field}`].filter(Boolean).join(' \u00b7 ');
 /** The scouting team's plan as a whole, above the batters. */
 export function planCardHtml(s: Season, plan: Record<string, Suggestion> | undefined, taken: (name: string) => boolean): string {
   if (!plan) return fullTeam(s) || s.managed === AUS_TEAM ? '' : `<p class="note">With ${PLAN_SCOUTS} scouts or more, your scouting team suggests a bowling plan here before each match. You have ${scoutsFor(s).length || 'none'}${scoutsUnlocked(s.year) ? '' : ', and can hire them after your first season'}.</p>`;

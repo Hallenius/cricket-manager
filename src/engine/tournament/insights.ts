@@ -107,7 +107,8 @@ export function coachViews(s: Season, p: Player, coach: Pick<Coach, 'id' | 'skil
     const pat = PATTERNS[x.id];
     // The shots they were out to point at what to work on, along with what is lagging behind the rest of their batting.
     const played = (key: string) => x.outs.filter((o) => { const r = skillFor(o.shot as ShotType); return r && `${SHOT_KEY[r[0]]}.${r[1]}` === key; }).length / x.n;
-    const ranked = pat.remedies.filter((key) => getAttr(p, key) < 18).map((key, i) => ({ key, by: 0.5 * played(key) + 0.18 * behind(p, key) - 0.12 * i })).sort((a, b) => b.by - a.by);
+    // No use training what is already one of their strengths.
+    const ranked = pat.remedies.filter((key) => getAttr(p, key) < 18 && behind(p, key) > -2).map((key, i) => ({ key, by: 0.5 * played(key) + 0.18 * behind(p, key) - 0.12 * i })).sort((a, b) => b.by - a.by);
     if (!ranked.length) continue;
     // A good coach can tell a real problem from a bad run: there's something in the technique to explain it.
     const real = clamp(behind(p, ranked[0].key) / 3, -1, 1);

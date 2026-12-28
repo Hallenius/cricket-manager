@@ -139,13 +139,17 @@ describe('the assistant coach', () => {
 
 describe('a new angle', () => {
   it('only the manager\u2019s opponents go round the wicket to a set batter, and it is what gets bowled', () => {
-    let m = start(true), tried = 0;
-    for (let i = 0; i < 80 && m.inningsNo === 0; i++) {
-      const to = newAngle(m, captainsBowler(m)), card = m.innings.card ?? {};
-      for (const n of to) assert.ok(card[n].balls >= 36);
-      assert.deepEqual(newAngle({ ...m, managed: 1 - m.managed }, captainsBowler(m)), []);
-      m = playNextOver(m);
-      for (const b of m.lastOver!.balls) if (to.includes(b.striker)) { tried++; assert.equal(b.choice.wicket, 'around'); }
+    let tried = 0;
+    // It's a now-and-then thing, so look at a few innings of the same fixture.
+    for (let k = 0; k < 6 && !tried; k++) {
+      let m: MatchState = { ...start(true), seed: start(true).seed + k };
+      for (let i = 0; i < 80 && m.inningsNo === 0; i++) {
+        const to = newAngle(m, captainsBowler(m)), card = m.innings.card ?? {};
+        for (const n of to) assert.ok(card[n].balls >= 36);
+        assert.deepEqual(newAngle({ ...m, managed: 1 - m.managed }, captainsBowler(m)), []);
+        m = playNextOver(m);
+        for (const b of m.lastOver!.balls) if (to.includes(b.striker)) { tried++; assert.equal(b.choice.wicket, 'around'); }
+      }
     }
     assert.ok(tried > 0);
   });
