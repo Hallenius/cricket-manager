@@ -2,7 +2,7 @@
 
 The first piece of the match engine is a physics simulation of a single delivery. It covers release, flight (drag, Magnus, swing), the bounce off the pitch (restitution, friction, spin turn and seam movement), pitch variation, ball wear and weather.
 
-It is plain TypeScript with no runtime dependencies, so the same engine can run headless for whole-match simulation and also drive the game UI. The plan is to wrap the game as a Mac app with Tauri later.
+It is plain TypeScript with no runtime dependencies, so the same engine can run headless for whole-match simulation and also drive the game UI. The Mac app in `mac-app/` opens the live page in its own window and keeps saves in files.
 
 ## Quick start (Mac)
 
