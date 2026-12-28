@@ -110,7 +110,7 @@ function plannerHtml(c: PlannerContext): string {
   ${compareHtml(c, l)}`;
 }
 
-const nums = (p: Player) => `<span class="xp-num" title="Batting"><small>Bat</small>${battingRating(p).toFixed(1)}</span><span class="xp-num" title="Bowling"><small>Bowl</small>${bowlingRating(p).toFixed(1)}</span><span class="xp-num" title="Current ability"><small>CA</small>${p.ca}</span>`;
+const nums = (p: Player) => `<span class="xp-num" title="Age"><small>Age</small>${p.age}</span><span class="xp-num" title="Batting"><small>Bat</small>${battingRating(p).toFixed(1)}</span><span class="xp-num" title="Bowling"><small>Bowl</small>${bowlingRating(p).toFixed(1)}</span><span class="xp-num" title="Current ability"><small>CA</small>${p.ca}</span>`;
 const options = (o: [string, string][], v: string) => o.map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
 
 /** Out of the next match, or at risk of an injury in it. */
