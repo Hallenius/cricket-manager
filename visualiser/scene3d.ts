@@ -107,7 +107,14 @@ export interface Pose {
   look?: V3;
   /** Down on the back knee: which foot (the sweep). */
   kneel?: { foot: 'L' | 'R'; k: number };
+  /** How far each heel is up (1 = right up on the toe; negative = toe up, landing on the heel). Default flat. */
+  heelL?: number; heelR?: number;
 }
+
+/** A raised heel swings the ankle up and over the ball of the foot. */
+const HEEL_MAX = 0.95;
+const heelLift = (k: number, h: number) => (k > 0 ? { up: 0.14 * h * Math.sin(k * HEEL_MAX), on: 0.14 * h * (1 - Math.cos(k * HEEL_MAX)) } : { up: 0, on: 0 });
+const toeDir = (p: Pose, hipAcross: V3, sg: number) => (p.hips ?? p.fwd).clone().addScaledVector(hipAcross, sg * 0.18).setZ(0).normalize();
 
 /** Turn from one horizontal direction to another the short way round, without shrinking through the middle. */
 export function turn(a: V3, b: V3, k: number): V3 {
@@ -115,6 +122,8 @@ export function turn(a: V3, b: V3, k: number): V3 {
   const d = Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
   return V(Math.cos(from + d * k), Math.sin(from + d * k), 0);
 }
+
+const mixN = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export function mixPose(a: Pose, b: Pose, k: number): Pose {
   const q = clamp01(k);
@@ -127,6 +136,7 @@ export function mixPose(a: Pose, b: Pose, k: number): Pose {
     fwd: turn(a.fwd, b.fwd, q),
     hips: a.hips || b.hips ? turn(a.hips ?? a.fwd, b.hips ?? b.fwd, q) : undefined,
     look: a.look || b.look ? turn(a.look ?? a.fwd, b.look ?? b.fwd, q) : undefined,
+    heelL: mixN(a.heelL ?? 0, b.heelL ?? 0, q), heelR: mixN(a.heelR ?? 0, b.heelR ?? 0, q),
     kneel: a.kneel ? { foot: a.kneel.foot, k: a.kneel.k * (1 - q) } : b.kneel ? { foot: b.kneel.foot, k: b.kneel.k * q } : undefined,
   };
 }
@@ -201,6 +211,8 @@ export function jointsOf(p: Pose, h: number): Joints {
     const elbow = bend(shoulder, wrist, 0.3 * h, 0.28 * h, UP.clone().multiplyScalar(-0.7).addScaledVector(across, sg * 0.5).addScaledVector(front, -0.35));
     const hip = p.pelvis.clone().addScaledVector(hipAcross, sg * 0.1 * h);
     const ankle = (sg > 0 ? p.footL : p.footR).clone().addScaledVector(UP, 0.07);
+    const heel = (sg > 0 ? p.heelL : p.heelR) ?? 0;
+    if (heel > 0) { const r = heelLift(heel, h); ankle.addScaledVector(UP, r.up).addScaledVector(toeDir(p, hipAcross, sg), r.on); }
     const kneePole = hipFront.clone().addScaledVector(hipAcross, sg * 0.15);
     if (p.kneel && p.kneel.foot === (sg > 0 ? 'L' : 'R')) kneePole.addScaledVector(UP, -2.5 * p.kneel.k);
     const knee = bend(hip, ankle, 0.46 * h, 0.45 * h, kneePole);
@@ -508,11 +520,14 @@ export class Figure {
       // Legs: hip to knee to ankle.
       this.setBone(`th${sd}` as BoneName, hip, knee, hipAcross, hipFront);
       this.setBone(`sh${sd}` as BoneName, knee, ankle, hipAcross, hipFront);
-      const toe = (p.hips ?? p.fwd).clone().addScaledVector(hipAcross, sg * 0.18).setZ(0).normalize();
+      const tilt = ((sg > 0 ? p.heelL : p.heelR) ?? 0) * HEEL_MAX;
+      const flatToe = toeDir(p, hipAcross, sg);
+      const toe = flatToe.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(UP, -Math.sin(tilt));
+      const sole = UP.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(flatToe, Math.sin(tilt));
       const f = this.feet[i];
-      this.m4.makeBasis(UP.clone().cross(toe).normalize(), UP, toe);
+      this.m4.makeBasis(sole.clone().cross(toe).normalize(), sole, toe);
       f.quaternion.setFromRotationMatrix(this.m4);
-      f.position.copy(ankle).addScaledVector(UP, -0.07).addScaledVector(toe, 0.01);
+      f.position.copy(ankle).addScaledVector(sole, -0.07).addScaledVector(toe, 0.01);
       f.scale.setScalar(h);
     });
     // Head: mostly upright, turned the way the body faces.

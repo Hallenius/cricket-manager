@@ -12,7 +12,8 @@
 // left-hander. Angles are degrees round the batter seen from above: 0 is
 // square on the off side, 90 back at the bowler, 180 square on the leg side
 // and 270 the keeper.
-import { BATTER_POPPING_X, BATTER_STUMPS_X, type BallRecord } from '../src/engine/index.ts';
+import { BATTER_POPPING_X, BATTER_STUMPS_X, SHOTS, type BallRecord } from '../src/engine/index.ts';
+import { FootTrack, type Heel, type Step } from './footsteps.ts';
 import { V, clamp01, jointsOf, mixV, type Pose, type V3 } from './scene3d.ts';
 
 export interface SwingFrame { pose: Pose; hands: V3; dir: V3; face: V3 }
@@ -40,7 +41,11 @@ interface Key {
   kneel: number;
   handAz: number; handR: number; handZ: number;
   dir: V3; face: V3;
+  heelL?: number; heelR?: number;
 }
+
+/** The front foot (a right-hander's left) and the back foot. */
+interface Feet { L: FootTrack; R: FootTrack }
 
 const handsOf = (k: Key) => k.chest.clone().addScaledVector(flat(k.handAz), k.handR).add(V(0, 0, k.handZ));
 
@@ -53,6 +58,7 @@ function frameOf(k: Key): SwingFrame {
       handL: hands.clone().addScaledVector(k.dir, -TOP_HAND), handR: hands.clone(),
       fwd: flat(k.yaw), hips: flat(k.hips), look: flat(k.look),
       kneel: k.kneel > 0.01 ? { foot: 'R', k: k.kneel } : undefined,
+      heelL: k.heelL, heelR: k.heelR,
     },
   };
 }
@@ -65,6 +71,7 @@ function mirror(f: SwingFrame): SwingFrame {
     pose: {
       pelvis: m(p.pelvis), chest: m(p.chest), head: m(p.head), footL: m(p.footR), footR: m(p.footL), handL: m(p.handR), handR: m(p.handL),
       fwd: m(p.fwd), hips: p.hips && m(p.hips), look: p.look && m(p.look), kneel: p.kneel && { foot: 'L', k: p.kneel.k },
+      heelL: p.heelR, heelR: p.heelL,
     },
   };
 }
@@ -167,8 +174,9 @@ class Track {
   private y: number[][];
   private m: number[][];
   keys: Key[];
-  constructor(keys: Key[]) {
-    this.keys = keys;
+  private feet: Feet;
+  constructor(keys: Key[], feet: Feet) {
+    this.keys = keys; this.feet = feet;
     const y = this.y = keys.map(pack), n = keys.length;
     const slope = (i: number, j: number) => (y[i + 1][j] - y[i][j]) / (keys[i + 1].t - keys[i].t);
     this.m = y.map((row, i) => row.map((_, j) => {
@@ -180,6 +188,10 @@ class Track {
     }));
   }
   at(t: number): Key {
+    const L = this.feet.L.at(t), R = this.feet.R.at(t);
+    return { ...this.body(t), footL: L.p, footR: R.p, heelL: L.heel, heelR: R.heel };
+  }
+  private body(t: number): Key {
     const k = this.keys;
     if (t <= k[0].t) return k[0];
     if (t >= k[k.length - 1].t) return k[k.length - 1];
@@ -235,16 +247,24 @@ export class Swing {
     const checked = CHECKED.has(shot), block = BLOCKS.has(shot);
     const kneel = shot === 'sweep' || shot === 'reverseSweep' ? 1 : 0;
 
-    // Guard: side-on, knees soft, bat grounded by the back toe, eyes on the bowler.
-    const gPel = V(P + 0.28, -0.12, 0.82 * h);
+    // Guard: side-on, feet about shoulder width apart, knees soft, bat grounded by the back toe, eyes on the bowler.
+    // Where they stand is their own: deep or forward of the crease, on leg stump or across to off.
+    const feetWere = sh.feet;
+    const gx = P - (feetWere?.guardM ?? 0), gy = feetWere?.acrossM ?? 0;
+    const gPel = V(gx + 0.28, gy - 0.12, 0.82 * h);
     const gChest = gPel.clone().add(V(-0.05, 0.17, 0.44 * h));
     const gHands = gPel.clone().add(V(0.03, 0.4, 0.02));
     const gRel = gHands.clone().sub(gChest);
+    // The trigger movement goes as the bowler lets go, and is done before the ball is halfway.
+    const rel = T - Math.max(0.35, sh.contactTime || T);
+    const charge = sh.charged ?? 0;
+    const readyT = Math.min(rel + 0.1, T - 0.3);
+    const guardT = charge ? T - 0.85 : readyT - 0.22;
     const guard: Key = {
-      t: T - 0.5, pelvis: gPel, chest: gChest, head: gChest.clone().add(V(-0.05, 0.05, 0.25 * h)),
-      footL: V(P + 0.08, -0.16, 0), footR: V(P + 0.47, -0.08, 0), yaw: 12, hips: 12, look: 72, kneel: 0,
+      t: guardT, pelvis: gPel, chest: gChest, head: gChest.clone().add(V(-0.05, 0.05, 0.25 * h)),
+      footL: V(gx + 0.05, gy - 0.16, 0), footR: V(gx + 0.5, gy - 0.08, 0), yaw: 12, hips: 12, look: 72, kneel: 0,
       handAz: azOf(gRel), handR: Math.hypot(gRel.x, gRel.y), handZ: gRel.z,
-      dir: V(P + 0.46, 0.36, 0.03).sub(gHands).normalize(), face: flat(90),
+      dir: V(gx + 0.46, gy + 0.36, 0.03).sub(gHands).normalize(), face: flat(90),
     };
 
     // The position they play from: the engine's legs, body and head.
@@ -270,13 +290,27 @@ export class Swing {
     const part = (a: Key, c: Key, u: number): Key => ({
       ...c, pelvis: mixV(a.pelvis, c.pelvis, u), chest: mixV(a.chest, c.chest, u), head: mixV(a.head, c.head, u), footL: mixV(a.footL, c.footL, u), footR: mixV(a.footR, c.footR, u), kneel: c.kneel * u,
     });
-    const keys: Key[] = [guard];
+    // The trigger: back and across, or a press on to the front leg, with the bat coming up as they go.
+    const trig = charge ? 'still' : feetWere?.trigger ?? 'still';
+    const small = sh.perceived && sh.perceived.speedKph < 105 ? 0.7 : 1;
+    const by = (x: number, y: number) => V(x * small, y * small, 0);
+    const [mL, mR] = trig === 'back and across' ? [by(0.07, 0.13), by(0.13, 0.16)] : trig === 'press' ? [by(-0.15, 0.04), by(0, 0)] : [by(0, 0), by(0, 0)];
+    const body0 = mL.clone().add(mR).multiplyScalar(0.5);
+    const ready: Key = clear({
+      ...guard, t: readyT, pelvis: gPel.clone().add(body0).add(V(0, 0, -0.02)), chest: gChest.clone().add(body0).add(V(-0.02, 0, -0.03)), head: guard.head.clone().add(body0).add(V(-0.03, 0.01, -0.03)),
+      footL: guard.footL.clone().add(mL), footR: guard.footR.clone().add(mR).setX(Math.min(guard.footR.x + mR.x, BATTER_STUMPS_X - 0.14)),
+      handAz: guard.handAz - 6, handZ: guard.handZ + 0.07, dir: aim(-74, -34),
+    }, h);
+    const keys: Key[] = charge ? [guard] : [guard, ready];
+    const forward = shot !== 'leave' && !!SHOTS[shot as keyof typeof SHOTS]?.frontFoot;
+    const walk = (end: Key) => this.walk(T, guard, ready, end, { charge, forward, kind, block, checked: checked || feetWere?.stuck === true, stuck: !!feetWere?.stuck, wentBack: !!feetWere?.checked, kneel });
+    const from = charge ? guard : ready;
 
     if (kind === 'none') {
       // Bat and gloves up out of the way (or tucked in, ducking).
       const up = clear({ ...pose(base, { yaw: 14, hips: 12, hand: shot === 'duck' ? [40, 0.32, -0.12] : [-5, 0.32, -0.04], blade: [-40, 66] }, T - 0.12), look: 75 }, h);
       keys.push(up, { ...up, t: T + 0.5, look: shot === 'duck' ? 100 : 40 });
-      return this.smooth(keys, h);
+      return this.smooth(keys, h, walk(base));
     }
 
     // ---- Technique for each kind of stroke: how the body sets, and the swing's shape.
@@ -384,6 +418,17 @@ export class Swing {
       }
     }
 
+    // A front-foot stroke leaves the back foot where it was, unless the stride drags it along.
+    if (forward && !charge && !limb.kneel) {
+      const back = ready.footR.clone(), gap = back.clone().sub(limb.footL);
+      limb = { ...limb, footR: gap.length() > 0.84 * h ? gap.setLength(0.84 * h).add(limb.footL) : back };
+    } else if (!forward && !limb.kneel && kind !== 'ramp' && !feetWere?.stuck) {
+      // Back means back: right into the crease, with the front foot drawn in after it.
+      const footR = limb.footR.clone().setX(Math.min(limb.footR.x + 0.2, BATTER_STUMPS_X - 0.18));
+      const d = footR.x - limb.footR.x, shift = V(d * 0.5, 0, 0);
+      limb = { ...limb, footR, footL: limb.footL.clone().add(V(d * 0.5, 0, 0)), pelvis: limb.pelvis.clone().add(shift), chest: limb.chest.clone().add(shift), head: limb.head.clone().add(shift) };
+    }
+
     // ---- Contact: put the middle of the bat on the ball.
     const missed = sh.contact === 'missed', free = !missed && !b.outcome.hitBody;
     // The blade drops (or comes up) to the ball from where the hands want to be.
@@ -433,7 +478,7 @@ export class Swing {
     if (kind === 'straight' && elOf(hit.dir) > -35) pre = { ...pre, blade: [mixN(-70, azOf(hit.dir), 0.6), elOf(hit.dir) + 10] };
 
     // ---- Before and after the ball.
-    const early = part(guard, hit, 0.62), late = part(guard, hit, 0.94);
+    const early = part(from, hit, 0.72), late = part(from, hit, 0.94);
     const T0 = block ? T - 0.2 : T - 0.19;
     keys.push(clear({ ...pose(early, lift, T0), look: 80 }, h));
     keys.push(clear({ ...pose(late, pre, T - (kind === 'straight' ? 0.065 : 0.06)), look: 80 }, h));
@@ -472,12 +517,70 @@ export class Swing {
       if (high) keys.push(clear({ ...pose(kneeUp, { yaw: 98, hips: 80, hand: [108, 0.44, -0.12], blade: [last.yaw > 100 ? 140 : 112, 10], face: up }, t1 + step), look: last.look }, h));
       keys.push(clear({ ...pose(kneeUp, { yaw: 90, hips: 84, hand: [90 - carry * 34, 0.42, -0.36], blade: [90 - carry * 20, -56], face: flat(90) }, t1 + (high ? 2 : 1.4) * step), look: 90 }, h));
     }
-    return this.smooth(keys, h);
+    return this.smooth(keys, h, walk(hit));
+  }
+
+  /** The steps from the guard to where the feet are at contact, and after it. */
+  private walk(T: number, guard: Key, ready: Key, end: Key, o: { charge: number; forward: boolean; kind: Kind; block: boolean; checked: boolean; stuck: boolean; wentBack: boolean; kneel: number }): Feet {
+    const L: Step[] = [], R: Step[] = [], hL: Heel[] = [], hR: Heel[] = [];
+    const far = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y);
+    // A longer step takes longer, and starts sooner.
+    const step = (list: Step[], a: V3, to: V3, land: number, first: number) => {
+      if (far(a, to) > 0.02) list.push({ t0: Math.max(first, land - clamp(0.14 + 0.24 * far(a, to), 0.16, 0.34)), t1: land, to });
+    };
+    if (o.charge) {
+      // Down the pitch: step, bring the back foot up behind, and stride again to the pitch of the ball.
+      const mid = mixV(guard.footL, end.footL, 0.42);
+      L.push({ t0: T - 0.85, t1: T - 0.58, to: mid });
+      R.push({ t0: T - 0.62, t1: T - 0.32, to: end.footR.clone() });
+      L.push({ t0: T - 0.37, t1: T - 0.1, to: end.footL.clone() });
+    } else {
+      const go = ready.t, t0 = guard.t + 0.03;
+      const back = ready.footR.x > guard.footR.x + 0.01;
+      // Trigger: back foot first going back and across, only the front foot in a press.
+      if (back) R.push({ t0, t1: go - 0.07, to: ready.footR.clone(), lift: 0.03 });
+      if (far(guard.footL, ready.footL) > 0.01) L.push({ t0: back ? t0 + 0.08 : t0, t1: go, to: ready.footL.clone(), lift: 0.03 });
+      let front = ready.footL, first = go;
+      if (o.wentBack && T - go > 0.45) {
+        // Set off, saw it was short, and came back.
+        front = ready.footL.clone().add(V(-0.38, 0.05, 0));
+        L.push({ t0: go, t1: go + 0.17, to: front });
+        first = go + 0.17;
+      }
+      if (o.forward) {
+        step(L, front, end.footL, T - (o.block ? 0.11 : 0.13), first);
+        step(R, ready.footR, end.footR, T - 0.02, Math.max(go, T - 0.24));
+      } else {
+        step(R, ready.footR, end.footR, T - 0.17, go);
+        step(L, front, end.footL, T - 0.05, Math.max(first, T - 0.27));
+      }
+    }
+    if (o.kind !== 'none') {
+      const front = o.forward || o.charge > 0;
+      if (front && !o.stuck) {
+        // Weight on to the front leg: the back heel comes up, and further as the bat goes through.
+        hR.push({ t: T - 0.14, k: o.kneel ? 0.9 : 0.45, over: 0.14 });
+        if (!o.checked) {
+          hR.push({ t: T, k: 0.9, over: 0.2 });
+          if (!o.kneel) {
+            // And the back foot comes through after it.
+            const to = mixV(end.footR, end.footL, 0.4);
+            R.push({ t0: T + 0.3, t1: T + 0.58, to });
+            hR.push({ t: T + 0.42, k: 0, over: 0.16 });
+          }
+        }
+      } else if (!front) {
+        // Weight on the back leg, the front foot resting on its toe.
+        hL.push({ t: T - 0.05, k: 0.4, over: 0.1 }, { t: T + 0.3, k: 0, over: 0.25 });
+      }
+      if (o.kneel) hR.push({ t: T + 0.6, k: 0.5, over: 0.3 });
+    }
+    return { L: new FootTrack(guard.footL, L, hL), R: new FootTrack(guard.footR, R, hR) };
   }
 
   /** Check the frames between the keys, and add a corrected key wherever the bat still clips the body. */
-  private smooth(keys: Key[], h: number): Track {
-    let track = new Track(keys);
+  private smooth(keys: Key[], h: number, feet: Feet): Track {
+    let track = new Track(keys, feet);
     const end = keys[keys.length - 1].t;
     for (let n = 0; n < 14; n++) {
       let worst = 0.012, at = NaN;
@@ -488,7 +591,7 @@ export class Swing {
         if (w > worst) { worst = w; at = t; }
       }
       if (Number.isNaN(at)) break;
-      track = new Track([...track.keys, clear(track.at(at), h, 0.02)].sort((a, b) => a.t - b.t));
+      track = new Track([...track.keys, clear(track.at(at), h, 0.02)].sort((a, b) => a.t - b.t), feet);
     }
     return track;
   }
