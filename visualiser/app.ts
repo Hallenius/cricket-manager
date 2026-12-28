@@ -29,7 +29,7 @@ import {
   type SeasonMode, type Absence, type DateRange,
   INJURIES, injuredNow, riskReport, RISK_LABELS, pickReserves, type RiskReport,
   AUS_TEAM, ensureInternational, toursIn, isNation, nationOf, ordinal, sideOf, squadOf, findFixture, nextStep, testsDue, testView, seriesNames, seriesScore, seriesWindow, fixturesDuring, canTakeAustralia, takeAustraliaJob, SQUAD_MIN,
-  promote, sendDown, sendBlock, bringBack, sentDown, youthOf,
+  moraleOf, promote, sendDown, sendBlock, bringBack, sentDown, youthOf,
 } from '../src/engine/index.ts';
 import {
   attrRange, caText, contractLine, financeHtml, knowOf, marketNewsHtml, youthCard, movesHtml, paText, playerTools, refreshTools, reportHtml, scoutUi, scoutingHtml, summaryHtml, toolClick, windowHtml, wireClub,
@@ -37,6 +37,7 @@ import {
 import { cashText, crowdLine, ownPitch } from './financeui.ts';
 import { type StaffNote, dealLine, releaseButton, skillText, staffActions, wireStaff } from './staffui.ts';
 import { type SecondUi, secondCard, secondHtml } from './secondui.ts';
+import { mediaHtml, moraleTag, mountPress, pressCard, wirePressCard } from './pressui.ts';
 import { type RecordsUi, recordsHtml, wireRecords } from './recordsui.ts';
 import { type RankingsUi, type SelectUi, rankingsHtml, nationHtml, selectionHtml, wireSelection } from './national.ts';
 
@@ -280,10 +281,10 @@ function newSeasonScreen() {
 }
 
 // ---------------------------------------------------------------- the hub
-type HubTab = 'overview' | 'squad' | 'fixtures' | 'table' | 'stats' | 'records' | 'rankings' | 'coaches' | 'finance' | 'scouting';
-const TAB_ICONS: Record<HubTab, string> = { overview: 'home', squad: 'users', fixtures: 'calendar', table: 'table', stats: 'chart', records: 'medal', rankings: 'star', coaches: 'dumbbell', finance: 'cup', scouting: 'eye' };
+type HubTab = 'overview' | 'squad' | 'fixtures' | 'table' | 'stats' | 'records' | 'rankings' | 'media' | 'coaches' | 'finance' | 'scouting';
+const TAB_ICONS: Record<HubTab, string> = { overview: 'home', squad: 'users', fixtures: 'calendar', table: 'table', stats: 'chart', records: 'medal', rankings: 'star', media: 'speech', coaches: 'dumbbell', finance: 'cup', scouting: 'eye' };
 /** Coaches, money and scouts belong to a state, and rankings need the full season's Tests. */
-const tabsFor = (s: Season): HubTab[] => ['overview', 'squad', 'fixtures', 'table', 'stats', 'records', ...(s.intl ? ['rankings' as const] : []), ...(isAus(s) ? [] : ['coaches' as const, 'finance' as const, 'scouting' as const])];
+const tabsFor = (s: Season): HubTab[] => ['overview', 'squad', 'fixtures', 'table', 'stats', 'records', ...(s.intl ? ['rankings' as const] : []), 'media', ...(isAus(s) ? [] : ['coaches' as const, 'finance' as const, 'scouting' as const])];
 /** Is the manager in charge of Australia? */
 const isAus = (s: Season) => s.managed === AUS_TEAM;
 const statsUi: StatsUi = { view: 'overview', team: 'all', player: null };
@@ -348,6 +349,7 @@ function hub() {
   }
   if (hubTab === 'fixtures') body.innerHTML = fixturesHtml(s);
   if (hubTab === 'table') body.innerHTML = `<div class="card">${tableHtml(s)}</div>`;
+  if (hubTab === 'media') body.innerHTML = mediaHtml(s, !!save.live);
   if (hubTab === 'coaches') body.innerHTML = coachesHtml(s);
   if (hubTab === 'finance') body.innerHTML = financeHtml(s);
   if (hubTab === 'scouting') body.innerHTML = scoutingHtml(s, scoutUi);
@@ -377,7 +379,17 @@ function hub() {
   wireHub(s);
 }
 
+/** A press conference, and back to where it was opened from. */
+function pressRoom(back: () => void) {
+  if (!save) return go(home);
+  teamTheme(sideOf(save.season.managed).colour);
+  mountPress(root(), { season: () => save!.season, save: (season) => { save = { ...save!, season }; persist(); }, leave: () => go(back) });
+}
+const wirePress = (back: () => void) => wirePressCard(root(), { season: () => save!.season, save: (season) => { save = { ...save!, season }; persist(); }, open: () => go(() => pressRoom(back)), redraw: back });
+
 function wireHub(s: Season) {
+  wirePress(hub);
+  root().querySelectorAll<HTMLElement>('[data-presspl]').forEach((b) => b.addEventListener('click', () => openSeasonPlayer(s, s.managed, b.dataset.presspl!)));
   $('goMatch')?.addEventListener('click', () => go(matchDay));
   $('resume')?.addEventListener('click', () => resumeLive());
   $('simFinal')?.addEventListener('click', () => simulateRemaining());
@@ -485,7 +497,8 @@ function matchReport(f: Fixture, fresh: boolean) {
   if (!save) return go(home);
   const s = save.season;
   teamTheme(sideOf(s.managed).colour);
-  root().innerHTML = reportHtml(s, f, { title: `${stageOf(f)}${f.test ? `, ${f.test.series}` : ''}`, venue: `${GROUNDS[f.ground].name}, ${GROUNDS[f.ground].city}`, fresh, extra: fresh ? `${newsHtml(s, false)}${injuriesHtml(s)}${marketNewsHtml(s)}` : '' });
+  root().innerHTML = reportHtml(s, f, { title: `${stageOf(f)}${f.test ? `, ${f.test.series}` : ''}`, venue: `${GROUNDS[f.ground].name}, ${GROUNDS[f.ground].city}`, fresh, extra: fresh ? `${pressCard(s, { only: 'post' })}${newsHtml(s, false)}${injuriesHtml(s)}${marketNewsHtml(s)}` : '' });
+  wirePress(() => matchReport(f, fresh));
   root().querySelectorAll('#reportDone,[data-reportdone]').forEach((b) => b.addEventListener('click', () => {
     // The development news has been read here.
     if (fresh && save) { save = { ...save, news: undefined }; persist(); }
@@ -615,7 +628,7 @@ function overviewHtml(s: Season): string {
   const recent = [...s.fixtures, ...(s.intl?.tests ?? [])].filter((f) => f.result).sort((a, b) => (a.end ?? '').localeCompare(b.end ?? '')).slice(s.intl ? -4 : -3).reverse();
   const side = isAus(s) ? `<div class="card"><h2>${icon('star')}World rankings</h2>${rankingsHtml(s, rankUi, true)}</div>` : `<div class="card"><h2>${icon('table')}Table</h2>${tableHtml(s, true)}</div>`;
   const between = windowOpen(s);
-  return `${between ? '' : reviewHtml(s)}${newsHtml(s)}<div class="grid2">${nextHtml}${side}</div>${between ? reviewHtml(s) : marketNewsHtml(s)}${injuriesHtml(s)}${isAus(s) || between ? '' : secondCard(s)}${isAus(s) ? '' : nationHtml(s, !!save?.live)}
+  return `${between ? '' : reviewHtml(s)}${newsHtml(s)}<div class="grid2">${nextHtml}${side}</div>${save?.live ? '' : pressCard(s)}${between ? reviewHtml(s) : marketNewsHtml(s)}${injuriesHtml(s)}${isAus(s) || between ? '' : secondCard(s)}${isAus(s) ? '' : nationHtml(s, !!save?.live)}
     <div class="card"><h2>${icon('calendar')}Latest results</h2>${recent.length ? recent.map((f) => resultRow(f)).join('') : '<p class="muted">No matches played yet.</p>'}</div>`;
 }
 
@@ -1150,7 +1163,7 @@ function squadHtml(s: Season): string {
   return `<div class="card"><h2>${esc(sq.name)} squad</h2>
     <p class="muted">${counts.batter} batters, ${counts.allRounder} all-rounders, ${counts.bowler} bowlers. Median age ${ages[ages.length >> 1] ?? '-'}. Tap a player for their attributes.${isAus(s) ? ' Their states look after training.' : ''}</p>
     <div class="bar small">Sort by ${[['Role', ''], ['Position', 'Position'], ['CA', 'Current ability'], ['Age', 'Age'], ['Name', 'Player']].map(([label, col]) => `<button data-sortset="squad:${col}">${label}</button>`).join('')}</div>
-    <div class="scroll"><table class="sheet squad" data-sorts="squad"><thead><tr><th>Player</th>${POS_TH}<th>Type</th><th>Bats / bowls</th><th class="r" data-dir="asc">Age</th><th class="r">Bat</th><th class="r">Bowl</th><th class="r" data-name="Current ability">CA</th><th class="r" title="Potential ability: the coaches' estimate, narrowing the longer the player is with you">PA</th><th class="r">Form</th><th data-dir="desc" title="Injuries, and the risk of one in the next match from recent bowling, age and stamina">Fitness</th><th>Training</th></tr></thead><tbody>
+    <div class="scroll"><table class="sheet squad" data-sorts="squad"><thead><tr><th>Player</th>${POS_TH}<th>Type</th><th>Bats / bowls</th><th class="r" data-dir="asc">Age</th><th class="r">Bat</th><th class="r">Bowl</th><th class="r" data-name="Current ability">CA</th><th class="r" title="Potential ability: the coaches' estimate, narrowing the longer the player is with you">PA</th><th class="r">Form</th><th data-dir="desc" title="What they make of what you say in the press. It carries into their form on match day">Morale</th><th data-dir="desc" title="Injuries, and the risk of one in the next match from recent bowling, age and stamina">Fitness</th><th>Training</th></tr></thead><tbody>
     ${players.map((p) => {
       const d = p.dev;
       const delta = d ? p.ca - d.caStart : 0;
@@ -1158,8 +1171,8 @@ function squadHtml(s: Season): string {
       const train = d ? (d.training.discipline === 'auto' ? `General (${DISCIPLINE_LABELS[autoDiscipline(p)].toLowerCase()})` : DISCIPLINE_LABELS[d.training.discipline]) : '';
       return `<tr><td><button class="pl" data-pl="${p.id}" aria-expanded="${openPlayer === p.id}">${esc(displayName(p))}</button>${p.id === sq.captainId ? ` <span class="capt" title="Captain">${icon('captain', 'Captain').replace('class="ic"', 'class="ic solo"')}</span>` : ''}<span class="role">${esc(p.role.label)}</span><span class="role">In the field: ${esc(p.role.fielding.toLowerCase())}</span>${d?.traits.length ? `<span class="role traits">${d.traits.map((t) => esc(TRAITS[t].label)).join(' &middot; ')}</span>` : ''}</td>
       ${posTd(p)}<td>${kindLabel[p.role.kind]}</td><td>${esc(handLabel(p))}</td><td class="r">${p.age}</td><td class="r">${battingRating(p).toFixed(1)}</td><td class="r">${bowlingRating(p).toFixed(1)}</td><td class="r"><b>${p.ca}</b>${delta ? `<span class="${delta > 0 ? 'up' : 'down'}">${delta > 0 ? '\u25B2' : '\u25BC'}${Math.abs(delta)}</span>` : ''}</td>
-      <td class="r">${lo === hi ? lo : `${lo}-${hi}`}</td><td class="r"><span class="${band(p.form)}">${p.form}</span></td><td class="small" data-v="${injuryToday(s, p.id) ? 100 : nextUp ? riskReport(s, nextUp, p).chance : 0}">${fitnessTag(s, nextUp, p)}</td><td class="small">${esc(train)}${d?.training.focus ? `<br><span class="muted">Focus: ${esc(attrLabel(p, d.training.focus))}</span>` : ''}${d?.learning ? `<br><span class="muted">Learning: ${esc(TRAITS[d.learning.trait].label.toLowerCase())}</span>` : ''}</td></tr>
-      ${openPlayer === p.id ? `<tr><td colspan="12">${isAus(s) ? '' : sendHtml(s, p)}${devPanel(s, p, !isAus(s))}${playerDetail(p)}</td></tr>` : ''}`;
+      <td class="r">${lo === hi ? lo : `${lo}-${hi}`}</td><td class="r"><span class="${band(p.form)}">${p.form}</span></td><td data-v="${moraleOf(s, p.id)}">${moraleTag(s, p)}</td><td class="small" data-v="${injuryToday(s, p.id) ? 100 : nextUp ? riskReport(s, nextUp, p).chance : 0}">${fitnessTag(s, nextUp, p)}</td><td class="small">${esc(train)}${d?.training.focus ? `<br><span class="muted">Focus: ${esc(attrLabel(p, d.training.focus))}</span>` : ''}${d?.learning ? `<br><span class="muted">Learning: ${esc(TRAITS[d.learning.trait].label.toLowerCase())}</span>` : ''}</td></tr>
+      ${openPlayer === p.id ? `<tr><td colspan="13">${isAus(s) ? '' : sendHtml(s, p)}${devPanel(s, p, !isAus(s))}${playerDetail(p)}</td></tr>` : ''}`;
     }).join('')}
     </tbody></table></div></div>`;
 }
@@ -1338,7 +1351,7 @@ function matchDay() {
   root().innerHTML = `
   <header class="top" style="--team:${sideOf(s.managed).colour}"><div><p class="kicker">${stageOf(f)}${f.test ? `, ${esc(f.test.series)}` : ''} &middot; ${esc(GROUNDS[f.ground].name)}, ${esc(GROUNDS[f.ground].city)} &middot; ${whenOf(f)}</p><h1>${esc(nameOf(f.home))} v ${esc(nameOf(f.away))}</h1></div><button id="back">${icon('back')}Back</button></header>
   <nav class="tabs wrap" aria-label="Match day"><button data-mdtab="selection" aria-pressed="${mdTab === 'selection'}">${icon('users')}Selection</button><button data-mdtab="plans" aria-pressed="${mdTab === 'plans'}">${icon('eye')}Opposition and plans${planned ? ` (${planned})` : ''}</button></nav>
-  ${mdTab === 'plans' ? plansTab : `<div class="wrap grid2">
+  ${mdTab === 'plans' ? plansTab : `${tossDone ? '' : `<div class="wrap">${pressCard(s, { only: 'pre' })}</div>`}<div class="wrap grid2">
     <div class="card"><h2>${icon('sun')}Conditions</h2>
       <p><b>Pitch report.</b> ${esc(describePitch(setup.pitch))}. <span class="muted">${esc(ownPitch(s, f) || GROUNDS[f.ground].character)} ${esc(ropeLine(GROUNDS[f.ground]))}</span></p>
       ${crowdLine(s, f) ? `<p><b>Crowd.</b> ${crowdLine(s, f)}</p>` : ''}
@@ -1378,12 +1391,13 @@ function matchDay() {
       ${[...sq.players].sort((a, b) => b.ca - a.ca).map((p) => {
         const inXI = sel.ids.includes(p.id);
         const absent = absenceFor(s, f, p.id);
-        return `<tr class="${inXI ? 'me' : ''}"><td><button class="pl" data-pl2="${p.id}" aria-expanded="${openPlayer === p.id}">${esc(displayName(p))}</button><span class="role">${esc(p.role.label)}, age ${p.age}</span><span class="role">${esc(handLabel(p))}</span>${absent ? `<span class="role warnline">${esc(awayWhy(absent))}</span>` : `<span class="role">${fitnessTag(s, f, p)}</span>`}${formLine(p)}</td>${posTd(p)}<td class="r">${battingRating(p).toFixed(1)}</td><td class="r">${bowlingRating(p).toFixed(1)}</td><td class="r">${p.ca}</td><td class="r"><span class="${band(p.form)}">${p.form}</span></td>
+        return `<tr class="${inXI ? 'me' : ''}"><td><button class="pl" data-pl2="${p.id}" aria-expanded="${openPlayer === p.id}">${esc(displayName(p))}</button><span class="role">${esc(p.role.label)}, age ${p.age}</span><span class="role">${esc(handLabel(p))}</span>${absent ? `<span class="role warnline">${esc(awayWhy(absent))}</span>` : `<span class="role">${fitnessTag(s, f, p)}</span>`}${absent ? '' : `<span class="role">Morale: ${moraleTag(s, p)}</span>`}${formLine(p)}</td>${posTd(p)}<td class="r">${battingRating(p).toFixed(1)}</td><td class="r">${bowlingRating(p).toFixed(1)}</td><td class="r">${p.ca}</td><td class="r"><span class="${band(p.form)}">${p.form}</span></td>
           <td class="r"><button data-${inXI ? 'drop' : 'add'}="${p.id}" ${absent || (!inXI && sel.ids.length >= 11) ? 'disabled' : ''}>${absent ? (absent.reason === 'injury' ? 'Injured' : absent.reason === 'second' ? 'Second XI' : 'Away') : inXI ? 'Leave out' : 'Pick'}</button></td></tr>${openPlayer === p.id ? `<tr><td colspan="7">${playerDetail(p)}</td></tr>` : ''}`;
       }).join('')}</tbody></table>
     </div>
   </div>`}`;
   $('back').addEventListener('click', () => go(hub));
+  wirePress(matchDay);
   root().querySelectorAll('[data-mdtab]').forEach((b) => b.addEventListener('click', () => { mdTab = b.getAttribute('data-mdtab') as typeof mdTab; matchDay(); }));
   $('clearPlans')?.addEventListener('click', () => { save!.plans = { fixtureId: f.id, plans: { batters: {} } }; persist(); matchDay(); });
   root().querySelectorAll('[data-pa],[data-ps],[data-pf]').forEach((el) => el.addEventListener('change', () => {

@@ -1,6 +1,7 @@
 import { coachRespect } from '../match/dressingroom.ts';
 import { type Umpire, pickUmpires } from '../match/umpires.ts';
 import { isSpin } from '../bowling/bowler.ts';
+import { clamp } from '../physics/math.ts';
 import { type Rng, createRng, deriveSeed } from '../physics/rng.ts';
 import { OVERS_PER_DAY, type PitchConditions } from '../physics/pitch.ts';
 import type { Weather } from '../physics/weather.ts';
@@ -22,6 +23,7 @@ import type { Market } from './contracts.ts';
 import type { Finance } from './finances.ts';
 import type { Scouting } from './scouting.ts';
 import { type SecondXI, coverShortages } from './second.ts';
+import { type Media, mediaAfterResult, mediaOf, moraleConfidence, moraleForm, moraleOf, rolloverMedia } from './media.ts';
 import { type SavedBook, closeBook } from './records.ts';
 import { clubAfterResult, ensureClub } from './club.ts';
 import { type SeasonReview, afterResult, closeWindow, endSeason, ensureSeasonDev } from './growth.ts';
@@ -163,6 +165,8 @@ export interface Season {
   second?: SecondXI;
   /** All-time records from the seasons before this one (read them with recordBook). */
   book?: SavedBook;
+  /** Press conferences, and the morale of the manager's squad (media.ts). */
+  media?: Media;
 }
 
 export interface TableRow {
@@ -333,7 +337,9 @@ export function startFixture(season: Season, f: Fixture, teams0: [Team, Team], t
   // A good home crowd gets behind the side: up to a point of form, and bowlers a touch surer of themselves.
   const crowd = f.test ? undefined : homeCrowd(season, f);
   const lift = crowd === undefined ? 0 : crowdLift(crowd, modeOf(season));
-  const teams = teams0.map((t, i) => ({ ...t, players: t.players.map((p) => ({ ...p, form: Math.max(1, Math.min(20, Math.round(p.form + (i ? 0 : lift) + dayRng.gauss() * 3 * swing(p)))) })) })) as [Team, Team];
+  // What the manager has said in the press, as the players feel it.
+  const morale = (i: number, p: Team['players'][number]) => ((i ? f.away : f.home) === season.managed ? moraleOf(season, p.id) : 0);
+  const teams = teams0.map((t, i) => ({ ...t, players: t.players.map((p) => ({ ...p, form: Math.max(1, Math.min(20, Math.round(p.form + (i ? 0 : lift) + moraleForm(morale(i, p)) + dayRng.gauss() * 3 * swing(p)))) })) })) as [Team, Team];
   const battingFirst = (toss.choice === 'bat' ? toss.winner : 1 - toss.winner) as 0 | 1;
   const m = newMatch(teams, setup.pitch, setup.weather[0], deriveSeed(season.seed, `match-${f.id}`), {
     brand: f.test ? nationOf(f.home).ball : 'Kookaburra', battingFirst, format: setup.format, dayNight: setup.dayNight, rope: setup.ground.rope, crowd: f.test ? undefined : crowd ?? BASE_DAY, managed: opts.managedIndex ?? -1, weatherPlan: setup.weather,
@@ -352,11 +358,11 @@ export function startFixture(season: Season, f: Fixture, teams0: [Team, Team], t
   };
   m.rapport = byName(season.rapport);
   m.bowlRapport = byName(season.bowlRapport);
-  if (opts.managedIndex !== undefined) m.respect = coachRespect(managerResults(season));
+  if (opts.managedIndex !== undefined) m.respect = clamp(coachRespect(managerResults(season)) + mediaOf(season).standing, 0.1, 0.97);
   // Bowlers in form come in with their tails up (and Consistency again on the day).
   for (const t of teams) for (const p of t.players) {
     const bf = p.dev?.bowlForm ?? 10;
-    const c = 0.5 + 0.022 * (bf - 10) + dayRng.gauss() * 0.06 * swing(p) + (t === teams[0] ? 0.03 * lift : 0);
+    const c = 0.5 + 0.022 * (bf - 10) + dayRng.gauss() * 0.06 * swing(p) + (t === teams[0] ? 0.03 * lift : 0) + moraleConfidence(morale(t === teams[0] ? 0 : 1, p));
     m.condition[p.id] = { ...(m.condition[p.id] ?? { energy: 1 }), confidence: Math.max(0.2, Math.min(0.8, c)) };
   }
   // Workload: a bowler who sent down a lot of overs in their last match starts this one short of a gallop.
@@ -534,7 +540,7 @@ export function addFinalIfDue(season: Season): Season {
 
 /** Record a result, move on, and crown the champion after the final (a draw goes to the home side). */
 export function recordResult(season: Season, fixtureId: string, r: FixtureResult): Season {
-  if (isTestId(season, fixtureId)) return recordTest(season, fixtureId, r);
+  if (isTestId(season, fixtureId)) { const t = recordTest(season, fixtureId, r), f = findFixture(t, fixtureId); return f ? mediaAfterResult(t, f) : t; }
   const fixtures = season.fixtures.map((f) => (f.id === fixtureId ? { ...f, result: r } : f));
   let s: Season = { ...season, fixtures };
   const fx = fixtures.find((f) => f.id === fixtureId);
@@ -546,13 +552,13 @@ export function recordResult(season: Season, fixtureId: string, r: FixtureResult
   s = addFinalIfDue(s);
   s.current = s.fixtures.findIndex((f) => !f.result);
   if (s.current < 0) s.current = s.fixtures.length;
-  if (fx) s = clubAfterResult(season, s, fx);
+  if (fx) s = mediaAfterResult(clubAfterResult(season, s, fx), fx);
   return coverShortages(s.intl ? refreshCallUps(s) : s);
 }
 
 /** Into the off-season: development, ageing, retirements, contracts that have run out and a new fixture list, with the window open for free agents. */
 export function startOffSeason(season: Season): Season {
-  const next = { ...endSeason(season, (seed) => newSeason(seed, season.managed, { mode: season.mode, startYear: (season.startYear ?? FIRST_SEASON_YEAR) + 1 })), book: closeBook(season) };
+  const next = { ...endSeason(season, (seed) => newSeason(seed, season.managed, { mode: season.mode, startYear: (season.startYear ?? FIRST_SEASON_YEAR) + 1 })), book: closeBook(season), ...(season.media ? { media: rolloverMedia(season) } : {}) };
   return season.intl ? rolloverInternational(season, next) : next;
 }
 /** Straight to the next season, with the whole off-season played out. */

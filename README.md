@@ -502,6 +502,16 @@ Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback 
 - **Declaring** (`declareOutlook`): the pop-up shows the target, overs left, the rate they need and the overs for each wicket.
 - **Session summary**: a second tab, State of the game (`stateHtml` in `matchcentre.ts`).
 
+## Press conferences and morale (`src/engine/tournament/media.ts`, `visualiser/pressui.ts`)
+
+- **When:** the press want a word before and after each of the manager's matches (`pressDue`): two questions before, three after, one more for a final. It's optional. Sending the assistant, or not turning up, changes nothing. A conference is drawn once from the season's seed, saved after every answer and picked up where it left off.
+- **Questions** (`preDrafts`, `postDrafts`) come from what happened: the result and its margin, a big innings or haul, a poor match, a collapse, a player left out, a youngster, an umpiring mistake, an injury, a run of results, form, contracts, the table, the pitch. What was asked lately is less likely to come up again. To add one, add a draft with a `PressTopic`, a weight and answers with different `Tone`s.
+- **Answers:** each has a tone, and `reactionOf` gives what it does to a player. A public challenge or criticism depends on Determination, Ambition and Pressure; big talk on Pressure and Big moments; support on Loyalty. When a question is about one player, he feels it most. The same tone again and again is worth less each time (`STALE`).
+- **Morale** (-1 to 1, the manager's squad only) moves only through answers. In `startFixture` it adds up to 2 points of form either way (`moraleForm`) and up to 0.06 to a bowler's starting confidence. A quarter of it goes after each match, and most of it over the winter.
+- **Standing:** answers add up to 0.15 either way to `MatchState.respect`, so they change who listens to messages from the dressing room.
+- **A promise:** tipping your side to win before a match gives everyone a lift or a knock when the result comes in, and the press bring it up.
+- **Media tab:** your headlines, how the squad feels, and the latest round's stories (`leagueHeadlines`, worked out from the scorecards, not saved).
+
 ## Session rust and milestones
 
 - **Back from a break**: after lunch, tea or overnight, every batter's confidence takes a small dent (0.1) that fades over the first four overs of the session, so a few more wickets fall straight after a break.
