@@ -128,7 +128,7 @@ export function asBatter(p: Player, captain = false): MockBatter {
     shots: p.batting.shots,
     form: p.form,
     spot: batLift(p),
-    stance: p.stance,
+    stance: stanceOf(p),
     runningSpeed: p.physical.runningSpeed,
     mental: { ...m },
     captain,
@@ -139,7 +139,11 @@ export function asBatter(p: Player, captain = false): MockBatter {
   };
 }
 
-const BAT_TRAITS = new Set(['sweepsSpin', 'leavesWell', 'attacksShort', 'usesFeet', 'accumulator', 'counterPuncher', 'frontFoot', 'backFoot', 'spinBackFoot', 'slogger', 'maverick', 'tailGuide', 'targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump', 'alongGround']);
+/** Where they stand at the crease: their preference as a trait first, then how they were born. */
+export const stanceOf = (p: Pick<Player, 'stance' | 'dev'>): Stance =>
+  p.dev?.traits.includes('deepCrease') ? 'deep' : p.dev?.traits.includes('forwardCrease') ? 'forward' : p.stance;
+
+const BAT_TRAITS = new Set(['sweepsSpin', 'leavesWell', 'attacksShort', 'usesFeet', 'accumulator', 'counterPuncher', 'frontFoot', 'backFoot', 'spinBackFoot', 'slogger', 'maverick', 'tailGuide', 'targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump', 'alongGround', 'deepCrease', 'forwardCrease']);
 const BOWL_TRAITS = new Set(['heavyBall', 'attacksStumps', 'maverick', 'metronome']);
 
 const FIELD_TRAITS = new Set(['velcroHands', 'acrobat', 'bulletArm', 'deadeye']);

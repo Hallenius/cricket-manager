@@ -93,7 +93,7 @@ describe('goals for a stand', () => {
     assert.ok(!goalOptions(m, { needed: 12 }).some((g) => g.kind !== 'bat'), 'nothing past the winning runs');
     m = play(setGoal(m, list[0]), 60);
     assert.ok(m.goals!.length === 1 && !m.goal);
-    const last = m.summaries[0].fallOfWickets.at(-1);
+    const last = m.summaries[m.inningsNo]?.fallOfWickets.at(-1); // whichever innings the 68 overs reached
     assert.equal(standNow(m).runs, m.innings.runs - (last ? Number(last.split('-')[0]) : 0));
   });
 });

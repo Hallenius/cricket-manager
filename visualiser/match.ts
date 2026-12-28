@@ -4,7 +4,7 @@ import { labelFielder } from './fieldlabel.ts';
 import {
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
   generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
-  strategiesFor, asBowler, isSpin, SESSION_OVERS, confidenceFor, FIELDING_KEYS, FIELDING_LABELS, captainsBowler, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
+  strategiesFor, asBowler, stanceOf, isSpin, SESSION_OVERS, confidenceFor, FIELDING_KEYS, FIELDING_LABELS, captainsBowler, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type BallRecord, type BattingApproach, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3,
   displayName,
@@ -352,7 +352,7 @@ function renderSheets() {
         <div style="display:block"><h3>Fielding (${esc(p.role.fielding.toLowerCase())})</h3>${FIELDING_KEYS.map((k) => attr(FIELDING_LABELS[k], p.fielding[k])).join('')}</div>
         <div style="display:block"><h3>Mental</h3>${MENTAL_KEYS.map((k) => attr(MENTAL_LABELS[k], p.mental[k])).join('')}</div>
         <div style="display:block"><h3>Physical</h3>${attr('Running speed', p.physical.runningSpeed)}${attr('Strength', p.physical.strength)}${attr('Stamina', p.physical.stamina)}
-          <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Age</span><span>${p.age}</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${p.stance}</span></div></div>
+          <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Age</span><span>${p.age}</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${stanceOf(p)}</span></div></div>
       </div></td></tr>` : '';
       return `<tr><td><button class="pl" data-pl="${p.id}" aria-expanded="${isOpen}">${esc(displayName(p))}</button>${cap}<span class="role">${esc(p.role.label)}</span><span class="role">${esc(style)}. In the field: ${esc(p.role.fielding.toLowerCase())}</span></td>
         <td class="r">${p.ca}</td><td class="r"><span class="energy" title="Energy ${Math.round(energy * 100)}%"><i style="width:${Math.round(energy * 100)}%"></i></span></td></tr>${detail}`;

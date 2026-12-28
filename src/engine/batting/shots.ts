@@ -1,4 +1,4 @@
-import { grounded, guardError } from './styles.ts';
+import { creaseError, grounded, guardError } from './styles.ts';
 import { BALL, BATTER_POPPING_X, BATTER_STUMPS_X, PITCH } from '../physics/constants.ts';
 import { type ShotSkills, skillValue } from './skills.ts';
 import type { DeliveryResult, MatchConditions, Sample, State } from '../physics/delivery.ts';
@@ -138,7 +138,7 @@ export interface MockBatter {
   confidence?: number;
   /** Their preferred places in the order, and the extra starting confidence for going in there (see players/positions.ts). */
   spot?: { from: number; to: number; by: number };
-  /** Batting traits: sweepsSpin, leavesWell, attacksShort, usesFeet, accumulator, counterPuncher, frontFoot, backFoot, spinBackFoot, slogger, maverick, tailGuide, targetsSpin, targetsPace, slowStarter, fastStarter, batOnBall, metronome, offStump, alongGround. */
+  /** Batting traits: sweepsSpin, leavesWell, attacksShort, usesFeet, accumulator, counterPuncher, frontFoot, backFoot, spinBackFoot, slogger, maverick, tailGuide, targetsSpin, targetsPace, slowStarter, fastStarter, batOnBall, metronome, offStump, alongGround, deepCrease, forwardCrease. */
   traits?: string[];
   /** Hidden personality (1-20): Pressure (handling stress) and Big moments. Default 10. */
   pressureAttr?: number;
@@ -470,6 +470,8 @@ export function footShiftM(batter: MockBatter, spinning: boolean, lengthM: numbe
   const tr = batter.traits;
   if (!tr?.length || lengthM < 0) return 0;
   let shift = tr.includes('frontFoot') ? 0.8 : tr.includes('backFoot') ? -0.8 : 0;
+  // Deep in the crease they go back a little more, out in front of it forward.
+  shift += tr.includes('deepCrease') ? -0.3 : tr.includes('forwardCrease') ? 0.3 : 0;
   if (spinning && tr.includes('spinBackFoot')) shift = Math.min(shift, 0) - 1.1;
   return shift * Math.exp(-(((lengthM - 7.5) / 2.6) ** 2));
 }
@@ -933,6 +935,8 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   // Where they stand, and whether they come down the pitch to a spinner (Aggression, Flair, Footwork).
   const stance = opts.stance ?? batter.stance ?? 'balanced';
   const standX = STANCE_OFFSET[stance];
+  // Someone who prefers it there has made it work (and has its weak spot); told to stand somewhere else, they lose both.
+  const crease = stance === 'deep' && batter.traits?.includes('deepCrease') ? 'deep' : stance === 'forward' && batter.traits?.includes('forwardCrease') ? 'forward' : null;
   const chargeP = spin && !opts.shot && !opts.perfect ? clamp(level * (0.02 + 0.1 * own * own + 0.06 * mu(m.flair)) * (batter.traits?.includes('usesFeet') ? 2.8 : 1) * (batter.traits?.includes('spinBackFoot') ? 0.35 : 1) + (batter.traits?.includes('usesFeet') ? 0.03 : 0), 0, 0.35) : 0;
   const charge = judge.next() < chargeP ? lerp(0.9, 1.8, fw) : 0;
   // Anticipation: picking up the flight early buys time to commit later.
@@ -941,6 +945,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
 
   const seen = perceive(delivery, batter, cond, P, opts.perfect ? null : judge, commit, { judgementFactor, expectTurnRps: opts.expectTurnRps });
   const { perceived, predicted, pBounce } = seen;
+  const creaseErr = crease && !opts.perfect ? creaseError(crease, seen.exact.lengthM, delivery.release.speedKph) : 1;
   // New batters are more watchful; set ones play their shots.
   const playLevel = batter.confidence === undefined ? level : level * lerp(0.75, 1.1, batter.confidence);
   let shot = opts.shot ?? chooseShot(perceived, batter, intent, judge, playLevel);
@@ -1042,7 +1047,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const shotSk = skillValue(batter.shots, shot);
   // Pinned back by the short stuff: slow to get forward to the full one (good Footwork recovers sooner).
   const pinned = !spin && seen.exact.lengthM < 4 ? (opts.weightBack ?? 0) * (seen.exact.lengthM < 2 ? 1 : 0.5) * lerp(1, 0.5, fw) : 0;
-  const tSd = (timingSdMs(batter) + 0.15 * lineFit) * tpl.timingMult * Math.sqrt(shotSk === undefined ? 1 : lerp(1.3, 0.78, u(shotSk))) * (1 + 0.7 * pinned);
+  const tSd = (timingSdMs(batter) + 0.15 * lineFit) * tpl.timingMult * Math.sqrt(shotSk === undefined ? 1 : lerp(1.3, 0.78, u(shotSk))) * (1 + 0.7 * pinned) * Math.sqrt(creaseErr);
   // Against pace, poor footwork means playing around the front pad to straight balls.
   const straightBall = Math.abs(seen.exact.lineOffCrease + HW) < HW + 0.1;
   const padFactor = !spin && straightBall && tpl.frontFoot ? lerp(1.3, 0.85, fw) : 1;
@@ -1059,7 +1064,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const halfHearted = tpl.family === 'defence' && batter.traits?.includes('slogger') ? 1.4 : 1;
   // A slow starter defends tightly early on, but can't yet attack.
   const guard = guardError(opts.guard ?? 0, tpl.family === 'defence', level);
-  const errMult = guard * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
+  const errMult = guard * creaseErr * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
   const cSd = contactSdCm(batter) * errMult * padFactor * straightRisk * (1 + 0.5 * pinned);
   const noise = opts.perfect ? 0 : 1;
   // Unseen movement left after late adjustment. Small late movement is handled

@@ -85,7 +85,7 @@ export function ensureSeasonDev(season0: Season): Season {
   if (!season.caPosition) season = refitSeason(season);
   if (season.year === 2 && !season.lastKept) season = backfillLast(season);
   // Saves from before the newest traits: everyone in the game gets their roll as the save is opened.
-  if (season.squads.every((s) => s.players.every((p) => p.dev?.tailRolled && p.dev.fieldRolled && p.dev.styleRolled && p.dev.groundRolled))) return season;
+  if (season.squads.every((s) => s.players.every((p) => p.dev?.tailRolled && p.dev.fieldRolled && p.dev.styleRolled && p.dev.groundRolled && p.dev.creaseRolled))) return season;
   const fill = <T extends { players: Player[] }>(sq: T): T => ({ ...sq, players: sq.players.map((p) => withDevelopment(p, season.seed)) });
   return {
     ...season, year: season.year ?? 1, squads: season.squads.map(fill),

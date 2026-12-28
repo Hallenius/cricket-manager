@@ -17,7 +17,7 @@ import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORD
   declare, chooseFollowOn, target as chaseTarget, battingLead, oversLeft, battingIndex, teamTotal, OVERS_PER_DAY, describeWeather,
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
   generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
-  strategiesFor, asBowler, battingRating, bowlingRating, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
+  strategiesFor, asBowler, stanceOf, battingRating, bowlingRating, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type Milestone, MILESTONE_LABELS, type PitchReport, pitchReport, ballReport, type BallRecord, type BattingApproach, type BattingPlan, BATTING_PLAN_LABELS, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3, type FieldChoice, type FielderSpot, resolveField, bowlerStyle, BOWLING_STRATEGIES,
   plannedBowler, planFor, withPrePlans, describePlan, ATTACK_LABELS, isTailEnder,
@@ -1974,7 +1974,7 @@ export function attrsHtml(p: Player): string {
         <div style="display:block"><h3>Fielding (${esc(p.role.fielding.toLowerCase())})</h3>${FIELDING_KEYS.map((k) => attr(FIELDING_LABELS[k], p.fielding[k])).join('')}</div>
         <div style="display:block"><h3>Mental</h3>${MENTAL_KEYS.map((k) => attr(MENTAL_LABELS[k], p.mental[k])).join('')}</div>
         <div style="display:block"><h3>Physical</h3>${attr('Running speed', p.physical.runningSpeed)}${attr('Strength', p.physical.strength)}${attr('Stamina', p.physical.stamina)}
-          <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Age</span><span>${p.age}</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${p.stance}</span></div></div>
+          <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Age</span><span>${p.age}</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${stanceOf(p)}</span></div></div>
       </div>`;
 }
 

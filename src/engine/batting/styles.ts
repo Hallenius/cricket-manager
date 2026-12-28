@@ -51,6 +51,22 @@ export function pushesFieldBack(batter: Pick<MockBatter, 'traits'>, runs: number
   return 2 * clamp((runs / Math.max(1, faced) - 0.45) / 0.35, 0, 1);
 }
 
+/**
+ * Execution error for someone who prefers batting deep in the crease or in
+ * front of it, by where the ball pitches (m from the stumps) and its pace.
+ * Deep: extra time for the short ball and to watch the turn, but a long way
+ * from the pitch of the full one. In front: smothers the full and good-length
+ * ball before it moves, but has less time for the quick short one.
+ */
+export function creaseError(side: 'deep' | 'forward', lengthM: number, speedKph: number): number {
+  // In pace terms, as the batter judges length; a slow bouncer is no trouble from anywhere.
+  const len = lengthM / clamp(speedKph / 135, 0.62, 1);
+  const ramp = (x: number) => clamp(x / 2, 0, 1);
+  const quick = clamp((speedKph - 80) / 55, 0, 1);
+  return side === 'deep' ? 1 - 0.3 * ramp(len - 7) + lerp(0.2, 0.35, quick) * ramp(7 - len)
+    : 1 - 0.25 * ramp(8.5 - len) + lerp(0.1, 0.4, quick) * ramp(len - 8.5);
+}
+
 /** The shot along the ground for one hit in the air (Likes to keep shots along the ground). */
 export function grounded(shot: ShotType, lineOffCrease: number): ShotType {
   switch (shot) {

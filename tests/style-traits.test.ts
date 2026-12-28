@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEFAULT_WEATHER, PITCH_PRESETS, SAMPLE_BATTERS, SAMPLE_BOWLERS, TRAITS, alongGroundChance, asBatter, asBowler, ballAfterOvers, batterMood, bowl, chooseShot, clashes, createPitch, createRng,
+  DEFAULT_WEATHER, PITCH_PRESETS, SAMPLE_BATTERS, SAMPLE_BOWLERS, TRAITS, alongGroundChance, creaseChances, creaseError, stanceOf, asBatter, asBowler, ballAfterOvers, batterMood, bowl, chooseShot, clashes, createPitch, createRng,
   newSeason, planDelivery, playShot, pushesFieldBack, startStyle, styleTraitChances, targetBoost, teachTrait, teachableTraits, withDevelopment,
   type MatchConditions, type MockBatter, type Perceived, type StyleTraitId,
 } from '../src/engine/index.ts';
@@ -55,6 +55,22 @@ describe('batting-style traits', () => {
     assert.ok(air(['alongGround']) < 0.5 * air([]), `${air(['alongGround'])} v ${air([])}`);
   });
 
+  it('deep in the crease suits the short ball, forward of it the full one', () => {
+    assert.ok(creaseError('deep', 10, 138) < 0.8 && creaseError('deep', 4, 138) > 1.2);
+    assert.ok(creaseError('forward', 11, 138) > 1.3 && creaseError('forward', 4, 138) < 0.85);
+    assert.ok(creaseError('forward', 6.5, 85) < creaseError('forward', 10, 138), 'a slow short ball is less of a worry');
+    const middled = (trait: string, stance: 'deep' | 'forward', lengthM: number) => {
+      let n = 0;
+      for (let i = 0; i < 500; i++) {
+        const d = bowl(SAMPLE_BOWLERS[0], { type: 'stock', batter: 'right', wicket: 'over', lengthM, lineOffM: 0.1 }, cond, 100 + i).result;
+        if (playShot(d, { ...base, technique: 9, skill: 9, traits: [trait], stance }, cond, 500 + i, { shot: lengthM > 8 ? 'pull' : 'straight' }).contact === 'middle') n++;
+      }
+      return n;
+    };
+    assert.ok(middled('deepCrease', 'deep', 10) > middled('forwardCrease', 'forward', 10));
+    assert.ok(middled('deepCrease', 'deep', 4) < middled('forwardCrease', 'forward', 4));
+  });
+
   it('an off-stump guard puts the pads in the way of the straight ball, worst with slow reflexes', () => {
     const pads = (t: string[], a: number) => {
       const b: MockBatter = { ...base, traits: t, technique: a, skill: a, mental: { ...base.mental, anticipation: a } as MockBatter['mental'] };
@@ -84,6 +100,20 @@ describe('Metronome', () => {
 });
 
 describe('who gets the style traits', () => {
+  it('the crease traits set where a player stands, never both, and reach older saves', () => {
+    const deep = all.filter((p) => p.dev!.traits.includes('deepCrease')), fwd = all.filter((p) => p.dev!.traits.includes('forwardCrease'));
+    for (const g of [deep, fwd]) assert.ok(g.length / all.length > 0.02 && g.length / all.length < 0.2, `${g.length / all.length}`);
+    assert.ok(!deep.some((p) => fwd.includes(p)));
+    assert.ok(deep.every((p) => asBatter(p).stance === 'deep') && fwd.every((p) => stanceOf(p) === 'forward'));
+    assert.equal(creaseChances({ ...deep[0], stance: 'deep' }).deepCrease, 1);
+    const p = deep[0];
+    const loaded = withDevelopment({ ...p, dev: { ...p.dev!, traits: p.dev!.traits.filter((t) => t !== 'deepCrease'), creaseRolled: undefined } });
+    assert.ok(loaded.dev!.traits.includes('deepCrease'));
+    assert.equal(withDevelopment(loaded), loaded);
+    const plain = { ...p, stance: 'balanced' as const, dev: { ...p.dev!, traits: [], learning: undefined, taughtSeason: undefined } };
+    assert.ok(teachableTraits(plain).includes('forwardCrease') || p.role.kind === 'bowler');
+    assert.equal(teachTrait(p, 'forwardCrease', 99), p, 'can\'t learn the opposite');
+  });
   it('keeping it along the ground can be taught, goes to patient drivers, and reaches players in saves that had the other traits', () => {
     const share = all.filter((p) => p.dev!.traits.includes('alongGround')).length / all.length;
     assert.ok(share > 0.02 && share < 0.2, `${share}`);

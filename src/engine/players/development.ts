@@ -68,7 +68,7 @@ export const DISCIPLINE_LABELS: Record<Discipline, string> = {
 
 export interface Training { discipline: Discipline; focus?: string }
 
-export type TraitId = 'sweepsSpin' | 'leavesWell' | 'attacksShort' | 'usesFeet' | 'accumulator' | 'counterPuncher' | 'frontFoot' | 'backFoot' | 'spinBackFoot' | 'slogger' | 'heavyBall' | 'attacksStumps' | 'maverick' | 'tactician' | 'tailGuide' | StyleTraitId | 'alongGround' | FieldTraitId;
+export type TraitId = 'sweepsSpin' | 'leavesWell' | 'attacksShort' | 'usesFeet' | 'accumulator' | 'counterPuncher' | 'frontFoot' | 'backFoot' | 'spinBackFoot' | 'slogger' | 'heavyBall' | 'attacksStumps' | 'maverick' | 'tactician' | 'tailGuide' | StyleTraitId | 'alongGround' | 'deepCrease' | 'forwardCrease' | FieldTraitId;
 export type StyleTraitId = 'targetsSpin' | 'targetsPace' | 'slowStarter' | 'fastStarter' | 'batOnBall' | 'metronome' | 'offStump';
 export type FieldTraitId = 'velcroHands' | 'acrobat' | 'bulletArm' | 'deadeye';
 export const TRAITS: Record<TraitId, { label: string; detail: string; kind: 'bat' | 'bowl' | 'field' | 'any'; born?: boolean }> = {
@@ -90,6 +90,8 @@ export const TRAITS: Record<TraitId, { label: string; detail: string; kind: 'bat
   batOnBall: { label: 'Likes to feel bat on ball', detail: 'Reluctant to leave: plays at more balls outside off, so channel bowling brings more runs but more edges too. A natural style: it can\u2019t be taught.', kind: 'bat', born: true },
   offStump: { label: 'Prefers to bat on off stump', detail: 'Takes an off-stump guard, set up in front of the stumps. A skilled batter scores more easily off bowling at the stumps, but the pads are in the way: more LBWs, above all with slow reflexes (Anticipation and Technique). A natural style: it can\u2019t be taught.', kind: 'bat', born: true },
   alongGround: { label: 'Likes to keep shots along the ground', detail: 'Rolls the wrists and drives rather than lofts: far fewer balls in the air and fewer catches in the deep, but few sixes, and the ring fielders see more of the ball.', kind: 'bat' },
+  deepCrease: { label: 'Prefers batting deep in crease', detail: 'Stands back towards the stumps for more time: better against the short ball and off the back foot, but late to get forward to the full one, so more risk of bowled, LBW and edges when it\u2019s pitched up.', kind: 'bat' },
+  forwardCrease: { label: 'Prefers batting forward of crease', detail: 'Stands out in front of the crease to meet the ball before it moves: better against full and good-length bowling and harder to get LBW, but rushed by the quick short ball and at risk of a stumping.', kind: 'bat' },
   metronome: { label: 'Metronome', detail: 'As a bowler, lands it on the same spot over after over with few loose balls. As a batter, keeps turning the strike over with nudges and quick singles.', kind: 'any' },
   heavyBall: { label: 'Bowls a heavy ball', detail: 'Hits the deck hard: the ball gets up and thuds into the bat.', kind: 'bowl' },
   attacksStumps: { label: 'Attacks the stumps', detail: 'Bowls straighter: makes the batter play, brings in bowled and LBW.', kind: 'bowl' },
@@ -107,7 +109,7 @@ export function teachableTraits(p: Player): TraitId[] {
 }
 /** Traits that pull in opposite directions: nobody has both. */
 const CLASHES: [TraitId, TraitId][] = [
-  ['slowStarter', 'fastStarter'], ['slowStarter', 'slogger'], ['slowStarter', 'counterPuncher'], ['batOnBall', 'leavesWell'], ['targetsSpin', 'targetsPace'], ['metronome', 'slogger'], ['alongGround', 'slogger'], ['alongGround', 'maverick'],
+  ['slowStarter', 'fastStarter'], ['slowStarter', 'slogger'], ['slowStarter', 'counterPuncher'], ['batOnBall', 'leavesWell'], ['targetsSpin', 'targetsPace'], ['metronome', 'slogger'], ['alongGround', 'slogger'], ['alongGround', 'maverick'], ['deepCrease', 'forwardCrease'], ['forwardCrease', 'spinBackFoot'],
 ];
 /** Would this trait contradict one the player already has? */
 export const clashes = (p: Pick<Player, 'dev'>, t: TraitId): boolean =>
@@ -172,6 +174,8 @@ export interface Development {
   styleRolled?: boolean;
   /** Likes to keep shots along the ground has been rolled. */
   groundRolled?: boolean;
+  /** Prefers batting deep in / forward of the crease has been rolled. */
+  creaseRolled?: boolean;
   /** How at home they are in each batting and bowling position (see positions.ts). */
   positions?: Positions;
   /** Career feats toward a nickname (see nicknames.ts). */
@@ -305,7 +309,7 @@ export function drawPa(ca: number, age: number, rng: Rng): number {
 /** Fill in development for a player that hasn't got it (new players, old saves). */
 export function withDevelopment(p: Player, seedExtra = 0): Player {
   if (p.dev) {
-    if (p.dev.footRolled && p.dev.slogRolled && p.dev.tacticianRolled && p.dev.tailRolled && p.dev.fieldRolled && p.dev.styleRolled && p.dev.groundRolled) return p;
+    if (p.dev.footRolled && p.dev.slogRolled && p.dev.tacticianRolled && p.dev.tailRolled && p.dev.fieldRolled && p.dev.styleRolled && p.dev.groundRolled && p.dev.creaseRolled) return p;
     // A save from before the foot traits: give its players theirs.
     const dev: Development = { ...p.dev, traits: [...p.dev.traits] };
     if (!dev.footRolled) rollFootTraits(p, dev);
@@ -315,6 +319,7 @@ export function withDevelopment(p: Player, seedExtra = 0): Player {
     if (!dev.fieldRolled) rollFieldTraits(p, dev);
     if (!dev.styleRolled) rollStyleTraits(p, dev);
     if (!dev.groundRolled) rollAlongGround(p, dev);
+    if (!dev.creaseRolled) rollCrease(p, dev);
     return { ...p, dev };
   }
   const rng = createRng(deriveSeed(Number(p.id.slice(1)) || 7, `dev-${seedExtra}`));
@@ -338,6 +343,7 @@ export function withDevelopment(p: Player, seedExtra = 0): Player {
   rollFieldTraits(p, dev);
   rollStyleTraits(p, dev);
   rollAlongGround(p, dev);
+  rollCrease(p, dev);
   return { ...p, dev };
 }
 
@@ -410,7 +416,7 @@ function rollFieldTraits(p: Player, dev: Development): void {
   dev.traits.push(...got.sort((a, b) => c[b] - c[a]).slice(0, 2));
 }
 
-const STYLE_TRAITS = new Set<TraitId>(['targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump', 'alongGround']);
+const STYLE_TRAITS = new Set<TraitId>(['targetsSpin', 'targetsPace', 'slowStarter', 'fastStarter', 'batOnBall', 'metronome', 'offStump', 'alongGround', 'deepCrease', 'forwardCrease']);
 /**
  * The chance of each batting-style trait and Metronome, from the attributes
  * behind it. The batting ones are for those who can bat: a tail-ender rarely
@@ -452,6 +458,31 @@ function rollAlongGround(p: Player, dev: Development): void {
   if (dev.traits.includes('alongGround') || clashes({ dev }, 'alongGround')) return;
   const rng = createRng(deriveSeed(Number(p.id.slice(1)) || 7, 'along-ground'));
   if (rng.next() < alongGroundChance(p)) dev.traits.push('alongGround');
+}
+
+/**
+ * The chance a player prefers batting deep in the crease or forward of it.
+ * Those who already stand there have the trait; for the rest it comes from
+ * being better off the back foot or the front foot, and Aggression to go out.
+ */
+export function creaseChances(p: Player): { deepCrease: number; forwardCrease: number } {
+  const ff = p.batting.shots.frontFoot, bf = p.batting.shots.backFoot;
+  const back = avg([bf.defence, bf.cut, bf.pull]) - avg([ff.defence, ff.drive, ff.flick]);
+  const bats = p.role.kind === 'bowler' ? 0.4 : 1;
+  return {
+    deepCrease: p.stance === 'deep' ? 1 : p.stance === 'forward' ? 0 : clamp(0.05 + 0.025 * back, 0.005, 0.25) * bats,
+    forwardCrease: p.stance === 'forward' ? 1 : p.stance === 'deep' ? 0 : clamp(0.06 - 0.02 * back + 0.008 * (p.mental.aggression - 10), 0.005, 0.25) * bats,
+  };
+}
+
+/** Roll the crease traits once (new players, and older saves the first time they load): one at most. */
+function rollCrease(p: Player, dev: Development): void {
+  dev.creaseRolled = true;
+  const rng = createRng(deriveSeed(Number(p.id.slice(1)) || 7, 'crease'));
+  const c = creaseChances(p);
+  const r = rng.next();
+  const t: TraitId | null = r < c.deepCrease ? 'deepCrease' : r < c.deepCrease + c.forwardCrease ? 'forwardCrease' : null;
+  if (t && !dev.traits.includes(t) && !clashes({ dev }, t)) dev.traits.push(t);
 }
 
 /** Roll the style traits once (new players, and older saves the first time they load): two at most, none that clash. */

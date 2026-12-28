@@ -17,7 +17,7 @@ import {
   giveTactical, pickUmpires, generateFiveAside, newMatch, PITCH_PRESETS, DEFAULT_WEATHER, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS, FIELDING_KEYS, FIELDING_LABELS,
   seasonStats, scoutBatter, scoutBowler, statKey, keeperOf, isTailEnder, fitsAttack, strategiesForAttack, fieldsForAttack, ATTACK_LABELS, BOWLING_STRATEGIES, renameOldPlans,
   type PreMatchPlans, type BatterPlan, type AttackType, type FieldName,
-  ensureSeasonDev, nextSeason, paRange, personalityLabel, careerBatAvg, careerBowlAvg, lastFiveBat, lastFiveBowl, teachTrait, clashes, autoDiscipline, getAttr, disciplinesFor, disciplineAttrs, allAttrKeys,
+  ensureSeasonDev, nextSeason, paRange, personalityLabel, careerBatAvg, careerBowlAvg, lastFiveBat, lastFiveBowl, teachTrait, clashes, stanceOf, autoDiscipline, getAttr, disciplinesFor, disciplineAttrs, allAttrKeys,
   DISCIPLINE_LABELS, TRAITS, type Discipline, type TraitId,
   COACH_AREAS, COACH_AREA_LABELS, COACH_AREA_BOOST, COACH_SPECIALTY_BOOST, MAX_COACH_SLOTS, coachesUnlocked, emptyStaff, freeAreas, moveCoach, areaOf,
   STAFF_YEARS, MIN_STAFF_WAGE, USUAL_COACH, pitchOpen, areaBoost, specialtyBoost, findStaff, staffBlock, staffWages, talkOf, money, type Coach, type Ground, type CoachArea, type CoachingStaff, type CoachProfile,
@@ -971,7 +971,7 @@ function playerAttrs(p: Player): string {
     <div class="grp"><h3>${icon('gloves')}Fielding (${esc(p.role.fielding.toLowerCase())})</h3>${FIELDING_KEYS.map((k) => attr(FIELDING_LABELS[k], p.fielding[k], `field.${k}`, ctx)).join('')}</div>
     <div class="grp"><h3>${icon('target')}Mental</h3>${MENTAL_KEYS.map((k) => attr(MENTAL_LABELS[k], p.mental[k], `mental.${k}`, ctx)).join('')}</div>
     <div class="grp"><h3>${icon('dumbbell')}Physical</h3>${attr('Running speed', p.physical.runningSpeed, 'phys.runningSpeed', ctx)}${attr('Strength', p.physical.strength, 'phys.strength', ctx)}${attr('Stamina', p.physical.stamina, 'phys.stamina', ctx)}
-      <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${p.stance}</span></div></div>
+      <div><span>Height</span><span>${p.heightM.toFixed(2)} m</span></div><div><span>Form</span><span class="${band(p.form)}">${p.form}</span></div><div><span>Stance</span><span>${stanceOf(p)}</span></div></div>
   </div>${viewed ? '' : partnershipsHtml(p)}`;
 }
 /** The team-mates this player works best with: batting partners and bowling partners, kept apart. */
