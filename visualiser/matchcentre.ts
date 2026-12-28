@@ -11,12 +11,12 @@ import { type Highlight, type HighlightLevel, type ReelSpan, highlightAt, highli
 import { icon } from './icons.ts';
 import { fallText, scoreOrder, scoresIn, setScoreOrder, teamScore, teamScoreFor } from './scores.ts';
 import { POS_TH, posTd } from './sorttable.ts';
-import { openPlayerDialog, handLabel } from './stats.ts';
+import { openPlayerDialog, handLabel, liveTips } from './stats.ts';
 import { openFieldEditor } from './fieldeditor.ts';
-import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORDS, type UmpireLog, type Umpire,
+import { INJURIES, playerIn, captainCalls, fieldIsCaptains, GAMBITS, UMPIRE_WORDS, UMPIRE_MISTAKES, REVIEWS, type UmpireLog, type Umpire,
   declare, chooseFollowOn, target as chaseTarget, battingLead, oversLeft, battingIndex, teamTotal, OVERS_PER_DAY, describeWeather,
   BATTER_STUMPS_X, PITCH_PRESETS, DEFAULT_WEATHER, FIELDS, APPROACH_LABELS, BOWLER_STYLE_LABELS, MENTAL_KEYS, MENTAL_LABELS,
-  generateFiveAside, newMatch, playNextOver, matchClock, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
+  generateFiveAside, newMatch, playNextOver, matchClock, NEW_BALL_OVERS, fatigueEffects, atSessionEnd, breakNames, lightNow, oversToTwilight, clockAt, clockText, battingSide, bowlingSide, battingOrder, bowlingAttrsFor,
   strategiesFor, asBowler, stanceOf, battingRating, bowlingRating, isSpin, SESSION_OVERS, confidenceFor, startStyle, batLift, liftAt, FIELDING_KEYS, FIELDING_LABELS, BAT_ROLES, BOWL_ROLES, type BatRole, type BowlRole, captainsBowler, keeperOf, setNextIn, reorderToCome, nightwatchCandidate, oversToStumps, suggestStrategy, TARGET_LENGTHS, TARGET_LINES, type TargetArea, type TargetLength, type TargetLine, FRONT_FOOT_KEYS, BACK_FOOT_KEYS, FRONT_FOOT_LABELS, BACK_FOOT_LABELS,
   type Milestone, MILESTONE_LABELS, type PitchReport, pitchReport, ballReport, type BallRecord, type BattingApproach, type BattingPlan, BATTING_PLAN_LABELS, type FieldName, type MatchState, type NextOverOptions, type Player, type Stance, type Team,
   type Tempo, type TechnicalAttributes, type Vec3, type FieldChoice, type FielderSpot, resolveField, bowlerStyle, BOWLING_STRATEGIES,
@@ -649,62 +649,96 @@ function viewState() {
   return { runs, wkts, legal: s.innings.overs * 6 + balls, shownBalls };
 }
 
+/** A hover tip: a bold first line, then plain lines (shown by liveTips). */
+const tip = (title: string, ...lines: string[]) => ` data-tip="${esc([title, ...lines].filter(Boolean).join('|'))}"`;
+/** A number that says what it is when you hover over it. */
+const num = (value: string | number, title: string, line = '', tag = 'span') => `<${tag} class="num"${tip(title, line)}>${value}</${tag}>`;
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const oversText = (balls: number) => (balls % 6 ? `${balls >= 6 ? `${count(Math.floor(balls / 6), 'over')} and ` : ''}${count(balls % 6, 'ball')}` : count(balls / 6, 'over'));
+/** One of a bowler's figures, under its scorebook letter. */
+const figure = (letter: string, value: string | number, title: string, line: string) => `<span class="num"${tip(title, line)}><small>${letter}</small>${value}</span>`;
+/** A ball of the over: W, runs, extras or a dot. */
+function ballMark(b: BallRecord): string {
+  const o = b.outcome;
+  const t = o.wicket ? 'W' : o.extras ? `${o.extras + o.runs}${o.legal ? 'lb' : 'x'}` : o.runs ? String(o.runs) : '\u2022';
+  const what = o.wicket ? 'Wicket' : o.extras ? `${count(o.extras + o.runs, 'run')}, with extras` : o.boundary ? (o.boundary === 6 ? 'Six' : 'Four') : o.runs ? count(o.runs, 'run') : 'Dot ball';
+  return `<span class="${o.wicket ? 'w' : o.boundary ? 'b' : o.extras ? 'x' : ''}"${tip(`Ball ${b.label}: ${what}`, `${b.bowler} to ${b.striker}`)}>${t}</span>`;
+}
+/** The weather line, with what each part does. */
+function weatherHtml(text: string): string {
+  const why = (p: string): [string, string] => /\u00b0C/.test(p) ? [`Temperature: ${p}`, 'Bowlers tire faster in real heat']
+    : /^humidity/.test(p) ? [p.replace(/^h/, 'H'), 'Above 60% it helps the ball swing slightly. Humid heat also tires bowlers']
+    : /wind|breeze|still/.test(p) ? [`Wind: ${p}`, 'Wind pushes the ball about in the air']
+    : /tire/.test(p) ? ['Hot conditions', 'Stamina drains quicker than usual today'] : [p, 'Cloud helps the ball swing a little more'];
+  return text.split(', ').map((p) => num(esc(p), ...why(p))).join(', ');
+}
+
 function renderBoard() {
   const s = match;
   const v = viewState();
   const bat = battingSide(s);
   const sum = s.summaries[s.inningsNo];
   $('boardCard').style.setProperty('--team', teamColour(battingIndex(s)));
-  $('tot').innerHTML = `${badge(battingIndex(s))} ${esc(bat.name)} <span class="figs">${teamScore(v.runs, v.wkts)}</span> <small>(${oversStr(v.legal)} ov)</small>`;
+  const allOut = bat.players.length - 1;
+  $('crest').textContent = teamShort(battingIndex(s));
+  $('teamName').textContent = bat.name;
+  $('tot').innerHTML = teamScore(
+    num(v.runs, `${count(v.runs, 'run')}`, `${bat.name}\u2019s total this innings, extras included`),
+    num(v.wkts, `${count(v.wkts, 'wicket')} down`, `Batters out so far. The innings ends when ${allOut} are out`));
+  $('totOvers').innerHTML = num(oversStr(v.legal), oversText(v.legal), 'Bowled so far this innings. The figure after the point counts balls, not tenths') + '<small>overs</small>';
   const rr = v.legal ? (v.runs / v.legal) * 6 : 0;
   const bits: string[] = [];
-  if (s.format.inningsPerSide === 2) bits.push(`${ordinal(Math.floor(s.inningsNo / 2))} innings${sum.followingOn ? ' (following on)' : ''}`);
+  if (s.format.inningsPerSide === 2) bits.push(`${ordinal(Math.floor(s.inningsNo / 2)).replace(/^./, (ch) => ch.toUpperCase())} innings${sum.followingOn ? ' (following on)' : ''}`);
   const tgt = chaseTarget(s);
-  if (tgt !== null) bits.push(`Target ${tgt}. Need ${Math.max(0, tgt - v.runs)} more`);
-  else if (s.inningsNo > 0) {
+  if (tgt !== null) {
+    const need = Math.max(0, tgt - v.runs);
+    bits.push(`Target ${num(tgt, `Target: ${tgt}`, `What ${bat.name} must reach to win`)}`, `Need ${num(need, `${count(need, 'run')} to win`, `${tgt} to win, ${v.runs} scored so far`)} more`);
+  } else if (s.inningsNo > 0) {
     const lead = battingLead(s) - s.innings.runs + v.runs;
-    bits.push(lead >= 0 ? `Lead by ${lead}` : `Trail by ${-lead}`);
+    bits.push(lead >= 0 ? `Lead by ${num(lead, `Ahead by ${count(lead, 'run')}`, 'Across every innings of the match so far')}` : `Trail by ${num(-lead, `Behind by ${count(-lead, 'run')}`, 'Across every innings of the match so far')}`);
   }
-  bits.push(`Run rate ${rr.toFixed(2)}`);
-  if (s.format.days) bits.push(`${Math.max(0, oversLeft(s))} overs left in the match`);
-  $('totSub').innerHTML = esc(bits.join('. ')) + '.';
+  bits.push(`Run rate ${num(rr.toFixed(2), `${rr.toFixed(2)} runs an over`, `${count(v.runs, 'run')} from ${oversText(v.legal)}`)}`);
+  if (s.format.days) { const left = Math.max(0, oversLeft(s)); bits.push(`${num(left, `${count(left, 'over')} left in the match`, `${OVERS_PER_DAY} overs a day over ${s.format.days} days. If they run out first, it\u2019s a draw`)} overs left in the match`); }
+  $('totSub').innerHTML = bits.map((b) => `<span>${b}</span>`).join('');
   const prior = s.summaries.slice(0, s.inningsNo).map((x) => `${esc(s.teams[x.battingTeam].name)} ${teamScore(x.runs, x.wickets)}${x.declared ? 'd' : ''}`);
   $('prior').innerHTML = prior.length ? prior.join(' &middot; ') : '';
-  $('result').textContent = !pending && s.result ? s.result : '';
 
   // At the crease (the striker first) and the bowler.
   const card = pending ? cardAfter(pending.next, pending.shown) : sum.card;
   const crease = pending ? creaseAfter(pending.next, pending.shown) : s.innings.atCrease.map((b) => b.name);
   const battingNow = (pending?.next ?? s).summaries[s.inningsNo].order;
-  const rows: string[] = [];
-  crease.forEach((n, i) => {
-    const c = card[n];
+  const done = !!s.result && !pending;
+  $('bugBat').innerHTML = done ? `<div class="bugresult" id="result">${esc(s.result!)}</div>` : crease.map((n, i) => {
+    const c = card[n] ?? { runs: 0, balls: 0 };
     const pl = bat.players.find((p) => p.name === n);
-    const eyeIn = Math.round(confidenceFor(pl?.form, startStyle(pl?.dev?.traits, c?.balls ?? 0).eyeBalls, pl ? liftAt(batLift(pl), battingNow.indexOf(n) + 1) : 0) * 100);
-    rows.push(`<span class="batrow"><span class="${i === 0 ? 'on' : ''}">${who(battingIndex(s), n)} <span class="conf" title="Confidence ${eyeIn}%: grows with balls faced, starts higher for batters in form or in their preferred position">${icon('pulse', 'Confidence')}<span class="energy"><i style="width:${eyeIn}%"></i></span></span></span>${moodHtml(n, battingNow.indexOf(n) + 1)}</span><span class="figs-sm">${c ? `${c.runs} <small>(${c.balls})</small>` : '0 <small>(0)</small>'}</span>`);
-  });
-  rows.push(standHtml());
-  if (pending) {
-    const name = pending.next.lastOver!.balls[0].bowler;
-    const f = { ...(sum.figures[name] ?? { balls: 0, maidens: 0, runs: 0, wickets: 0 }) };
-    for (const b of v.shownBalls) { if (b.outcome.legal) f.balls++; f.runs += b.outcome.runs + b.outcome.extras; if (b.outcome.wicket) f.wickets++; }
-    rows.push(`<span style="color:var(--mute)">Bowling: ${who(1 - battingIndex(s), name)}</span><span style="color:var(--mute)">${oversStr(f.balls)}-${f.maidens}-${f.runs}-${f.wickets}</span>`);
-  } else if (s.lastOver && !s.result && s.innings.overs > 0) {
-    const lb = s.lastOver.balls[0]?.bowler;
-    const f = lb ? sum.figures[lb] : undefined;
-    if (lb && f) rows.push(`<span style="color:var(--mute)">Last over: ${esc(lb)}</span><span style="color:var(--mute)">${oversStr(f.balls)}-${f.maidens}-${f.runs}-${f.wickets}</span>`);
-  }
+    const eyeIn = Math.round(confidenceFor(pl?.form, startStyle(pl?.dev?.traits, c.balls).eyeBalls, pl ? liftAt(batLift(pl), battingNow.indexOf(n) + 1) : 0) * 100);
+    const hits = `${count(c.fours ?? 0, 'four')}, ${c.sixes === 1 ? '1 six' : `${c.sixes ?? 0} sixes`}`;
+    return `<div class="bugbatter${i === 0 ? ' on' : ''}">
+      <div class="bugline"><span class="bugname">${i === 0 ? '<i class="strike" data-tip="On strike|Facing the next ball"><span class="sr">On strike: </span></i>' : ''}${who(battingIndex(s), n)}</span>
+        <span class="bugfigs">${num(c.runs, `${n}: ${count(c.runs, 'run')}`, hits)} ${num(`(${c.balls})`, `${count(c.balls, 'ball')} faced`, `Strike rate ${c.balls ? ((100 * c.runs) / c.balls).toFixed(1) : '0.0'} (runs per 100 balls)`, 'small')}</span></div>
+      <div class="bugline"><span class="conf"${tip(`Confidence ${eyeIn}%`, 'Grows with balls faced. Starts higher for batters in form or in their preferred position', 'A confident batter times the ball better')}>${icon('pulse', 'Confidence')}<span class="energy"><i style="width:${eyeIn}%"></i></span></span>${moodHtml(n, battingNow.indexOf(n) + 1)}</div>
+    </div>`;
+  }).join('');
+
+  // The bowler, their figures and the over so far.
+  const balls = pending ? v.shownBalls : s.lastOver?.balls ?? [];
+  const marks = balls.map(ballMark).join('');
+  const bowlName = pending ? pending.next.lastOver!.balls[0].bowler : s.innings.overs > 0 ? s.lastOver?.balls[0]?.bowler : undefined;
+  const f = { ...((bowlName && sum.figures[bowlName]) || { balls: 0, maidens: 0, runs: 0, wickets: 0 }) };
+  if (pending) for (const { outcome: o } of v.shownBalls) { if (o.legal) f.balls++; f.runs += o.runs + o.extras - (o.byes ?? 0); if (o.wicket && o.wicket.kind !== 'run out') f.wickets++; }
+  const bi = 1 - battingIndex(s);
+  $('boardCard').style.setProperty('--team2', teamColour(bi));
+  $('bugBowl').hidden = done;
+  $('bugBowl').innerHTML = `<div class="bugcap"><span>${pending ? 'Bowling' : bowlName ? 'Last over' : 'In the field'}</span>${badge(bi)}</div>
+    ${bowlName ? `<div class="bugname">${who(bi, bowlName)}</div>
+    <div class="figrow">${figure('O', oversStr(f.balls), `${oversText(f.balls)} bowled`, `By ${bowlName} this innings`)}${figure('M', f.maidens, count(f.maidens, 'maiden'), 'Maidens are full overs that cost the bowler no runs')}${figure('R', f.runs, `${count(f.runs, 'run')} conceded`, `Economy ${f.balls ? ((6 * f.runs) / f.balls).toFixed(2) : '0.00'} runs an over`)}${figure('W', f.wickets, `${count(f.wickets, 'wicket')} taken`, f.wickets ? `Average ${(f.runs / f.wickets).toFixed(1)} runs for each wicket` : 'None yet this innings')}</div>
+    <div class="bugover">${marks}${'<span class="todo" aria-hidden="true"></span>'.repeat(Math.max(0, 6 - balls.filter((b) => b.outcome.legal).length))}</div>` : `<div class="bugname">${esc(s.teams[bi].name)}</div>`}`;
   const hurt = visibleHurt();
-  $('crease').innerHTML = (s.result && !pending ? '' : rows.join(''))
+  $('crease').innerHTML = standHtml()
     + (hurt.length ? `<div class="hurtlist">${hurt.map((h) => `<p class="small"><span class="inj out">${icon('cross')}Injured</span> ${badge(h.team)} <b>${esc(h.name)}</b>, ${esc(INJURIES[h.injury].label)}. <span class="muted">${h.replacedBy ? `Replaced by ${esc(h.replacedBy)}.` : `${INJURIES[h.injury].bats ? 'Can still bat last' : 'Can\u2019t bat'}${h.player.role.kind === 'batter' ? '' : ' and can\u2019t bowl'}${h.fielder ? `; ${esc(h.fielder)} fields for him` : ''}.`}</span></p>`).join('')}</div>` : '');
 
   // This over, ball by ball.
-  const balls = pending ? v.shownBalls : s.lastOver?.balls ?? [];
-  $('overDots').innerHTML = balls.map((b) => {
-    const o = b.outcome;
-    const t = o.wicket ? 'W' : o.extras ? `${o.extras + o.runs}${o.legal ? 'lb' : 'x'}` : o.runs ? String(o.runs) : '•';
-    return `<span class="${o.wicket ? 'w' : o.boundary ? 'b' : o.extras ? 'x' : ''}" title="${esc(b.label)}">${t}</span>`;
-  }).join('');
+  $('overDots').innerHTML = marks;
 
   const over = pending ? s.innings.overs + 1 : s.innings.overs;
   const conceded = balls.reduce((n, b) => n + b.outcome.runs + b.outcome.extras, 0);
@@ -714,15 +748,19 @@ function renderBoard() {
   const c = matchClock(s);
   const days = s.format.days;
   const bowlP = bowlingSide(s).players;
-  const fresh = `<span class="egrid">${bowlP.map((p) => { const e = Math.round((s.condition[p.id]?.energy ?? 1) * 100); return `<span title="${esc(p.name)}: ${e}% energy">${esc(p.name.split(' ').pop()!)} <span class="energy${e < 60 ? ' low' : ''}"><i style="width:${e}%"></i></span></span>`; }).join('')}</span>`;
+  const fresh = `<span class="egrid">${bowlP.map((p) => {
+    const e = Math.round((s.condition[p.id]?.energy ?? 1) * 100), tired = fatigueEffects(e / 100);
+    const slower = Math.round((1 - tired.paceFactor) * 100), wilder = Math.round((tired.errorFactor - 1) * 100);
+    return `<span${tip(`${p.name}: ${e}% stamina`, wilder < 5 ? 'Fresh, and bowling at full strength' : `Line and length about ${wilder}% less accurate${slower ? `, and ${slower}% slower` : ''}`, 'Drains with every ball bowled and comes back with rest')}>${esc(p.name.split(' ').pop()!)} <span class="energy${e < 60 ? ' low' : ''}"><i style="width:${e}%"></i></span></span>`;
+  }).join('')}</span>`;
   const brk = breakNames(s)[c.session - 1];
   $('clock').innerHTML = `<div class="meta">
-    <div><span>Day ${c.day}${days ? ` of ${days}` : ''} &middot; session ${c.session}</span><b>${c.toBreak} overs to ${brk}</b></div>
-    <div><span>Weather</span><b>${esc(describeWeather(s.dayNight ? { ...s.weather, light: lightNow(s) } : s.weather))}</b></div>
+    <div class="t-day"><span>${num(`Day ${c.day}${days ? ` of ${days}` : ''}`, `Day ${c.day}${days ? ` of ${days}` : ''}`, `${OVERS_PER_DAY} overs are bowled each day`)} &middot; ${num(`session ${c.session}`, `Session ${c.session} of 3`, `Each session is ${SESSION_OVERS} overs, with a break after it`)}</span><b>${num(c.toBreak, `${count(c.toBreak, 'over')} to ${brk}`, 'Bowlers get some stamina back at every break')} overs to ${brk}</b></div>
+    <div class="t-weather"><span>Weather</span><b>${weatherHtml(describeWeather(s.dayNight ? { ...s.weather, light: lightNow(s) } : s.weather))}</b></div>
     ${lightTile(s)}
     ${ballTile(s)}
     ${umpireTile(s, v.shownBalls)}
-    <div><span>Pitch</span><b>${esc(pitchReport(s).helps.replace(/^./, (ch) => ch.toUpperCase()))}</b></div>
+    <div class="t-pitch"${tip('What the pitch helps right now', 'It changes as the pitch wears. Open the pitch report below for the detail')}><span>Pitch</span><b>${esc(pitchReport(s).helps.replace(/^./, (ch) => ch.toUpperCase()))}</b></div>
   </div><div class="erow"><span class="lbl">Bowlers\u2019 energy</span>${fresh}</div>${pitchHtml(s)}`;
   $('clock').querySelector('details')?.addEventListener('toggle', (e) => { pitchOpen = (e.target as HTMLDetailsElement).open; });
 }
@@ -733,17 +771,20 @@ function lightTile(s: MatchState): string {
   const light = lightNow(s)!, dusk = oversToTwilight(s)!;
   const now = light === 'day' ? `Daylight, ${dusk} over${dusk === 1 ? '' : 's'} to twilight` : light === 'twilight' ? 'Twilight, lights on' : 'Dark, under lights';
   const note = light === 'day' ? 'Batting is easiest once the ball is old, before twilight' : light === 'twilight' ? 'The pink ball is hardest to see now, and a newer one swings more' : 'A newer ball swings more in the cool air. Dew takes the spinners\u2019 grip';
-  return `<div class="balltile"><span>Light, ${clockText(clockAt(s.dayNight, s.matchOvers))}</span><b>${now}</b><small class="bseen">${note}</small></div>`;
+  return `<div class="balltile t-light"><span>Light, ${clockText(clockAt(s.dayNight, s.matchOvers))}</span><b>${now}</b><small class="bseen">${note}</small></div>`;
 }
 
 /** The umpires (three marks for a near-perfect one), and in a Test the reviews each side has left this innings. */
 function umpireTile(s: MatchState, shown: BallRecord[]): string {
   if (!s.umpires) return '';
-  const one = (u: Umpire) => `<span class="ump" title="${esc(u.name)}: ${u.rating} out of 3, ${UMPIRE_WORDS[u.rating]}">${esc(u.name)} <i aria-hidden="true">${'\u25cf'.repeat(u.rating)}${'\u25cb'.repeat(3 - u.rating)}</i><span class="sr">, rated ${u.rating} out of 3</span></span>`;
+  const dots = (n: number) => `<i aria-hidden="true">${'\u25cf'.repeat(n)}${'\u25cb'.repeat(3 - n)}</i>`;
+  const one = (u: Umpire) => `<span class="ump"${tip(`${u.name}: ${UMPIRE_WORDS[u.rating]}`, `Gets about ${Math.round(UMPIRE_MISTAKES[u.rating] * 100)}% of close calls wrong (tight LBWs and thin edges)`)}>${esc(u.name)} ${dots(u.rating)}<span class="sr">, rated ${u.rating} out of 3</span></span>`;
+  const key = `<small class="umpkey"><span class="sr">Key to the dots: </span>${([3, 2, 1] as const).map((n) => `<span${tip(`${n} out of 3: ${UMPIRE_WORDS[n]}`, `Gets about ${Math.round(UMPIRE_MISTAKES[n] * 100)}% of close calls wrong`)}>${dots(n)} ${UMPIRE_WORDS[n]}</span>`).join('')}</small>`;
   const left = s.innings.reviews ? { ...s.innings.reviews } : null;
   if (left) for (const b of shown) { const r = b.outcome.umpiring?.review; if (r) left[r.side] = r.left; }
   const bi = battingIndex(s);
-  return `<div class="umptile"><span>Umpires</span><b>${s.umpires.map(one).join('')}</b>${left ? `<small>Reviews left: ${esc(s.teams[bi].name)} ${left.batting}, ${esc(s.teams[1 - bi].name)} ${left.fielding}</small>` : ''}</div>`;
+  const revs = (i: number, n: number) => `${esc(s.teams[i].name)} ${num(n, `${count(n, 'review')} left`, `Each side can get ${REVIEWS} reviews wrong in an innings. Successful ones are kept`)}`;
+  return `<div class="umptile t-umps"><span>Umpires</span><b>${s.umpires.map(one).join('')}</b>${key}${left ? `<small>Reviews left: ${revs(bi, left.batting)}, ${revs(1 - bi, left.fielding)}</small>` : ''}</div>`;
 }
 
 let pitchOpen = false;
@@ -753,7 +794,7 @@ function pitchHtml(s: MatchState): string {
   const bar = (label: string, v: number, v0: number, note: string) => {
     const pct = Math.round(v * 100), d = Math.round((v - v0) * 100);
     const ch = Math.abs(d) >= 3 ? ` <em class="${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '\u2212'}${Math.abs(d)} since the start</em>` : '';
-    return `<div class="pbar"><span>${label}</span><span class="energy wide"><i style="width:${pct}%"></i></span><b>${pct}%</b><small>${note}${ch}</small></div>`;
+    return `<div class="pbar"${tip(`${label}: ${pct}%`, `Affects ${note}`, `It was ${Math.round(v0 * 100)}% at the start of the match`)}><span>${label}</span><span class="energy wide"><i style="width:${pct}%"></i></span><b>${pct}%</b><small>${note}${ch}</small></div>`;
   };
   return `<details class="pitch"${pitchOpen ? ' open' : ''}><summary><span class="lbl">Pitch report</span> <span class="pshow"></span> &middot; <b>Day ${Math.min(Math.floor(r.day), s.format.days ?? 5)}:</b> ${esc(r.summary)}</summary>
     <div class="pgrid">
@@ -771,12 +812,14 @@ function pitchHtml(s: MatchState): string {
 
 /** The batting card part-way through a pending over: rebuilt from the balls. */
 function cardAfter(next: MatchState, shown: number) {
-  const card: Record<string, { runs: number; balls: number }> = {};
+  const card: Record<string, { runs: number; balls: number; fours?: number; sixes?: number }> = {};
   const base = match.summaries[match.inningsNo].card;
-  for (const [k, c] of Object.entries(base)) card[k] = { runs: c.runs, balls: c.balls };
+  for (const [k, c] of Object.entries(base)) card[k] = { ...c };
   for (const b of next.lastOver!.balls.slice(0, shown)) {
     const c = (card[b.striker] ??= { runs: 0, balls: 0 });
     c.runs += b.outcome.runs;
+    if (b.outcome.boundary === 4) c.fours = (c.fours ?? 0) + 1;
+    if (b.outcome.boundary === 6) c.sixes = (c.sixes ?? 0) + 1;
     if (b.outcome.legal) c.balls++;
   }
   return card;
@@ -1150,9 +1193,12 @@ function ballTile(s: MatchState): string {
   const seen = r.seen.paceBalls >= 6
     ? (r.state === 'Reversing' ? `Reversing about ${Math.round(r.seen.reverseCm)} cm for the quicks` : r.seen.conventionalCm >= 3 ? `Swinging about ${Math.round(r.seen.conventionalCm)} cm for the quicks` : 'Not swinging for the quicks')
     : r.seen.overs ? 'Spinners on: no recent swing from the quicks' : 'No overs with this ball yet';
-  return `<div class="balltile" title="Wear is how scuffed the rough side is. Swing is the average movement in the air from the quicks over the last five overs."><span>${s.dayNight ? 'Pink ball' : 'Ball'}</span><b>${r.overs} overs old ${tag}${r.newBallDue ? ' &middot; <em class="flag">new ball due</em>' : ''}</b>
-    <span class="bwear"><span class="energy wide"><i style="width:${wear}%"></i></span><small>${wear}% worn, ${r.hardness < 0.72 ? 'soft' : r.hardness < 0.85 ? 'softening' : 'hard'}</small></span>
-    <small class="bseen">${seen}</small></div>`;
+  const hard = Math.round(r.hardness * 100);
+  const seenHtml = esc(seen).replace(/(\d+) cm/, (_, n) => `${num(`${n} cm`, `${n} cm of movement in the air`, 'The average for the quicks over the last five overs. More makes edges likelier')}`);
+  const states: Record<string, string> = { New: 'Hard and shiny: the best time for the quicks', Swinging: 'Moving in the air for the quicks', Reversing: 'The rough side is making it swing the other way', Soft: 'Comes off the pitch slower, and is harder to hit away', Old: 'Worn, and doing little in the air' };
+  return `<div class="balltile t-ball"><span>${s.dayNight ? 'Pink ball' : 'Ball'}</span><b>${num(r.overs, `${count(r.overs, 'over')} old`, `A new ball is available after ${NEW_BALL_OVERS} overs`)} overs old <span class="tagwrap"${tip(`${r.state} ball`, states[r.state] ?? '')}>${tag}</span>${r.newBallDue ? ' &middot; <em class="flag">new ball due</em>' : ''}</b>
+    <span class="bwear"><span class="energy wide"${tip(`${wear}% worn`, 'How scuffed the rough side is')}><i style="width:${wear}%"></i></span><small>${num(`${wear}%`, `${wear}% worn`, 'How scuffed the rough side is. A rough side helps reverse swing')} worn, ${num(r.hardness < 0.72 ? 'soft' : r.hardness < 0.85 ? 'softening' : 'hard', `${hard}% hardness`, 'A harder ball bounces more and comes on faster')}</small></span>
+    <small class="bseen">${seenHtml}</small></div>`;
 }
 
 // ---------------------------------------------------------------- milestones
@@ -1380,7 +1426,7 @@ function moodHtml(name: string, place: number): string {
   const heard = live?.heard[name] ? live.id : undefined;
   const nudge = shoutEffect(heard, { age: scene.age, partTimer: scene.partTimer, quick: !scene.spin }).level;
   const m = batterMood(b, viewAfter(match.innings, shownBalls()), { place, tempo: tempoInView(name, p.name), spin: scene.spin, nudge });
-  return `<span class="moodline"><span class="mood ${m.tone}" title="${esc(m.why)}">${esc(m.label)}</span><span class="mset" title="How quickly they want to score">${m.mindset}</span>${heard ? `<span class="mset told" title="${esc(SHOUTS[heard].effect)}">${icon('speech')}${esc(SHOUTS[heard].label)}</span>` : ''}</span>`;
+  return `<span class="moodline"><span class="mood ${m.tone}"${tip(m.label, m.why)}>${esc(m.label)}</span><span class="mset"${tip(m.mindset, 'How quickly they want to score')}>${m.mindset}</span>${heard ? `<span class="mset told"${tip(SHOUTS[heard].label, SHOUTS[heard].effect)}>${icon('speech')}${esc(SHOUTS[heard].label)}</span>` : ''}</span>`;
 }
 /** The stand, and the goal for it. */
 function standHtml(): string {
@@ -1391,10 +1437,10 @@ function standHtml(): string {
   let goal = '';
   if (g) {
     const pr = goalProgress(g, { stand: runs, runs: v.runs, matchOvers: match.matchOvers + (v.legal - match.innings.overs * 6) / 6 });
-    goal = `<span class="goalbar">${icon('target')}<span>${esc(g.label)}</span><span class="energy"><i style="width:${Math.round(pr.done * 100)}%"></i></span><small>${esc(pr.text)}</small></span>`;
+    goal = `<span class="goalbar">${icon('target')}<span>${esc(g.label)}</span><span class="energy"${tip(`${Math.round(pr.done * 100)}% of the way`, pr.text)}><i style="width:${Math.round(pr.done * 100)}%"></i></span><small>${esc(pr.text)}</small></span>`;
   }
   const ask = weBat() && !busy ? `<button class="mini" id="bGoal" aria-haspopup="true">${g ? 'Change' : `${icon('target')}Set a goal`}</button>` : '';
-  return `<div class="standline"><span>Stand <b>${runs}</b> <small>(${balls} balls)</small></span>${goal}${ask}</div>`;
+  return `<div class="standline"><span class="stand"><span class="lbl">Partnership</span> <b>${num(runs, `Partnership of ${count(runs, 'run')}`, 'Added since the last wicket, extras included')}</b> <small>(${num(balls, count(balls, 'ball'), `Scoring at ${balls ? ((6 * runs) / balls).toFixed(2) : '0.00'} an over together`)} balls)</small></span>${goal}${ask}</div>`;
 }
 
 // ---------------------------------------------------------------- declaring
@@ -1878,18 +1924,18 @@ const TEMPLATE = `
 <main class="mc">
   <section class="stage">
     <div class="card scorecard-main" id="boardCard" aria-live="polite">
-      <div class="board">
-        <div>
-          <div class="prior" id="prior"></div>
-          <div class="tot" id="tot"></div>
-          <div class="sub" id="totSub"></div>
-          <div class="result" id="result"></div>
-          <div id="finish" hidden><button class="go" id="bFinish">Continue</button> <span id="finishReel"></span></div>
+      <div class="prior" id="prior"></div>
+      <div class="bug">
+        <div class="bugteam">
+          <div class="crest" id="crest" aria-hidden="true"></div>
+          <div class="bugtot"><div class="teamname" id="teamName"></div><div class="scoreline"><span class="tot" id="tot"></span><span class="ov" id="totOvers"></span></div></div>
         </div>
-        <div>
-          <div class="crease" id="crease"></div>
-        </div>
+        <div class="bugbat" id="bugBat"></div>
+        <div class="bugbowl" id="bugBowl"></div>
+        <div class="bugstrip" id="totSub"></div>
       </div>
+      <div id="finish" hidden><button class="go" id="bFinish">Continue</button> <span id="finishReel"></span></div>
+      <div class="crease" id="crease"></div>
       <div id="clock"></div>
     </div>
     <div class="card playbar" id="playbar">
@@ -2023,6 +2069,7 @@ function wire() {
   $('decNo').addEventListener('click', () => ($('decDlg') as HTMLDialogElement).close());
   $('bShout').addEventListener('click', (e) => { stopWatch(); openShouts(e.currentTarget as HTMLElement); });
   $('shoutMenu').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-shout]'); if (b) { closeMenu('shoutMenu'); shoutNow(b.getAttribute('data-shout') as ShoutId); } });
+  liveTips($('boardCard')); liveTips($('playbar'));
   $('crease').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('#bGoal') as HTMLElement | null; if (b) { stopWatch(); openGoals(document.getElementById('bGoal') ?? b); } });
   $('goalMenu').addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('[data-goal]'); if (b) { closeMenu('goalMenu'); const i = b.getAttribute('data-goal')!; chooseGoal(i === 'none' ? undefined : goalList[Number(i)]); } });
   $('decYes').addEventListener('click', () => {
