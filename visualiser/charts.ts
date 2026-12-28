@@ -6,7 +6,7 @@ import {
 } from '../src/engine/index.ts';
 
 export const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const cap = (s: string) => (s === 'lbw' ? 'LBW' : s[0].toUpperCase() + s.slice(1));
+export const cap = (s: string) => (s === 'lbw' ? 'LBW' : s[0].toUpperCase() + s.slice(1));
 const pct = (n: number, total: number) => (total ? `${Math.round((100 * n) / total)}%` : '-');
 
 export type Kinds = Partial<Record<DismissalKind, number>>;

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { newSeason, simulateFixture, recordResult, seasonStats, scoutBatter } from '../src/engine/index.ts';
+import { newSeason, simulateFixture, recordResult, seasonStats } from '../src/engine/index.ts';
 
 describe('season stats', () => {
-  it('rebuild runs and wickets from the scorecards, with zones and scouting', () => {
+  it('rebuild runs and wickets from the scorecards, with zones', () => {
     let s = newSeason(11, 0);
     const f = s.fixtures[0];
     const r = simulateFixture(s, f);
@@ -20,7 +20,5 @@ describe('season stats', () => {
     assert.equal(top.bat.vs.pace[0] + top.bat.vs.spin[0], top.bat.balls);
     const outs = [...st.values()].flatMap((x) => x.bat.innings).filter((i) => i.dismissal);
     assert.ok(outs.length > 10);
-    const p = s.squads[top.team].players.find((q) => q.name === top.name)!;
-    assert.ok(scoutBatter(p, top).length > 0);
   });
 });

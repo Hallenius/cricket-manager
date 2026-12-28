@@ -23,6 +23,7 @@ import type { Finance } from './finances.ts';
 import type { Scouting } from './scouting.ts';
 import { type SecondXI, coverShortages } from './second.ts';
 import { type SavedBook, closeBook } from './records.ts';
+import { type BatLog, closeBatLog } from './batlog.ts';
 import { clubAfterResult, ensureClub } from './club.ts';
 import { type SeasonReview, afterResult, closeWindow, endSeason, ensureSeasonDev } from './growth.ts';
 
@@ -163,6 +164,8 @@ export interface Season {
   second?: SecondXI;
   /** All-time records from the seasons before this one (read them with recordBook). */
   book?: SavedBook;
+  /** How each batter has got out in earlier seasons (read it with batRecord). */
+  batLog?: BatLog;
 }
 
 export interface TableRow {
@@ -553,7 +556,8 @@ export function recordResult(season: Season, fixtureId: string, r: FixtureResult
 /** Into the off-season: development, ageing, retirements, contracts that have run out and a new fixture list, with the window open for free agents. */
 export function startOffSeason(season: Season): Season {
   const next = { ...endSeason(season, (seed) => newSeason(seed, season.managed, { mode: season.mode, startYear: (season.startYear ?? FIRST_SEASON_YEAR) + 1 })), book: closeBook(season) };
-  return season.intl ? rolloverInternational(season, next) : next;
+  const rolled = season.intl ? rolloverInternational(season, next) : next;
+  return { ...rolled, batLog: closeBatLog(season, rolled) };
 }
 /** Straight to the next season, with the whole off-season played out. */
 export const nextSeason = (season: Season): Season => closeWindow(startOffSeason(season));
