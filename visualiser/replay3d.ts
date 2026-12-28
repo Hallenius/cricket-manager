@@ -120,7 +120,7 @@ export class Replay3D implements ReplayView {
     this.ball = b;
     const tl = this.tl = buildTimeline(b, seed);
     this.t = tl.startT;
-    this.sound.load(b, tl);
+    this.sound.load(b, tl, opts.crowd);
     this.off = b.strikerHand === 'left' ? -1 : 1;
     this.world.setGround(opts.rope ?? ROUND_ROPE, opts.crowd);
     this.world.setWeather(opts.cloud ?? 0.3, b.light);
