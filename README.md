@@ -50,7 +50,7 @@ src/engine/players/
   generate.ts    Random players by archetype at a target CA, and the five-a-side test squads
   mental.ts      Mental attributes and their effects
 src/engine/match/match.ts  A whole match: innings, captain's bowling changes, sessions and breaks, figures, result
-visualiser/      Delivery lab (main.ts, index.html) and the game (app.ts, app.html: start screen, season hub, match day; matchcentre.ts: the match view; replay3d.ts: 3D wicket replays; simworker.ts: background matches), bundled into dist/ by tools/build-visualiser.mjs
+visualiser/      Delivery lab (main.ts, index.html) and the game (app.ts, app.html: start screen, season hub, match day; matchcentre.ts: the match view; replay3d.ts: 3D wicket replays, drawn with scene3d.ts, world3d.ts, procgeo.ts, proctex.ts and post3d.ts; simworker.ts: background matches), bundled into dist/ by tools/build-visualiser.mjs
 src/engine/tournament/  Sheffield Shield season: names, grounds and climate, 21-man squads and selection, fixtures, points, the final
 src/engine/physics/stumps.ts  Stumps and bails when the ball hits the wicket
 ```
@@ -443,7 +443,21 @@ A season's scorecards go when the next one starts, so `closeBook(season)` folds 
 
 ## Replay figures
 
-The players in the 3D replays (`visualiser/scene3d.ts`, `Figure`) are skinned meshes: one smooth body over a ten-bone skeleton (torso, neck, upper and lower arms and legs). The replay's poses still drive them through the same points and two-bone IK; each bone is set from the joints it spans, and skin near a joint is shared between the two bones, so knees, elbows, hips and shoulders bend without seams. Cloth and skin use physically based materials, the fielders wear a collar in their cap colour, batters have ridged pads, gloves and a helmet with a grille and neck guard. The ground adds a fine grass texture for close-ups and a big screen above one stand.
+The players in the 3D replays (`visualiser/scene3d.ts`, `Figure`) are skinned meshes: one smooth body over a ten-bone skeleton (torso, neck, upper and lower arms and legs), plus rigid bones for the hands, feet and head. The replay's poses still drive them through the same points and two-bone IK; each bone is set from the joints it spans, and skin near a joint is shared between the two bones, so knees, elbows, hips and shoulders bend without seams.
+
+Each player is drawn in three to five layers (cloth, skin, padded gear, helmet shell, steel), one draw call each. Kit colours are painted on the vertices, so players share materials, and players in the same kit share their shapes.
+
+## The look of the 3D view
+
+There are no image or model files: everything is made in the browser when the first replay opens (well under a second on a computer).
+
+- **Shapes** (`visualiser/procgeo.ts`): lofted, lathed and extruded, with simplex noise pushing surfaces about. The bat has a bowed face, a spine and a rounded toe; stumps and bails are turned; the ball has a raised seam. The legal and engine sizes are unchanged.
+- **Textures** (`visualiser/proctex.ts`): `surface` paints a colour picture and a height picture with 2D canvas calls and works out the normal and roughness maps from the height.
+- **The ground** (`visualiser/world3d.ts`): grass clumps, crowd, seats, crumbs of clay, clippings, litter, beams, lamps and trees are `InstancedMesh`es with random size and turn. The grass is one patch that follows the camera's subject and wraps round, so it covers the outfield at a fixed cost. The crowd is in 16 blocks, so only those in view are drawn. `Dirt` throws up crumbs and dust where the ball pitches, worked out from the time alone, so replays still scrub both ways.
+- **Light**: `MeshStandardMaterial` or `MeshPhysicalMaterial` on everything solid, reflections from a drawn sky (with the sun or floodlights, stands and grass in it) through `PMREMGenerator`, soft shadows whose map is fitted to what the camera is looking at, and ACES tone mapping. The lights are deliberately low and the exposure 1.5, so sunlit whites stay under the bloom threshold.
+- **Finishing** (`visualiser/post3d.ts`): `EffectComposer` with a render pass, `UnrealBloomPass` (threshold 0.85, strength 0.3) and an output pass. Only the floodlights, glints and (in day-night matches) the stumps' LEDs glow. `FogExp2` takes the colour of the bottom of the sky. The view redraws at its new size when the window changes, paused or not.
+- **Speed**: touch devices get smaller textures, a smaller shadow map, simpler shapes and less scatter (`LITE`). On any device, if frames take too long the replay draws fewer pixels, then less grass, then no bloom (`keepUp` in `replay3d.ts`).
+- `tests/visuals3d.test.ts` checks the noise, the shapes, the real sizes and the triangle budget for a player.
 
 ## Bat swings in the 3D view
 

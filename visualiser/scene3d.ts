@@ -1,10 +1,15 @@
-// The 3D world for replays: the ground, pitch, stands and sky, the stumps,
-// and jointed player figures that are posed from a handful of body points.
+// The stumps, bats and jointed player figures of the 3D replays; the figures are
+// posed from a handful of body points. (The ground and stands are in world3d.ts,
+// the shapes in procgeo.ts and the textures in proctex.ts.)
 // Engine coordinates throughout: x down the pitch (bowler's stumps at 0),
 // y across it, z up, in metres.
 import * as THREE from 'three';
-import { type Light, type Rope, ROUND_ROPE } from '../src/engine/index.ts';
-import { BATTER_STUMPS_X, BATTER_POPPING_X, BOWLER_POPPING_X, PITCH } from '../src/engine/index.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BATTER_STUMPS_X, PITCH } from '../src/engine/index.ts';
+import { LITE, SKIN_STRIP, batMaps, clothMaps, gripMaps, leatherMaps, once, shellMaps, skinMaps, stumpMaps } from './proctex.ts';
+import {
+  bailShape, bladeShape, blob, capShape, grid, grilleShape, hairShape, handShape, handleShape, headShape, helmetShape, noise3, shoeShape, soleShape, stumpShape, sunhatShape,
+} from './procgeo.ts';
 
 export type V3 = THREE.Vector3;
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -12,375 +17,11 @@ export const UP = V(0, 0, 1);
 export const X_END = BATTER_STUMPS_X;
 export const MID = X_END / 2;
 export const BOUNDARY = 65;
-/** Seats drawn in the stands, and the share filled when the crowd isn't known. */
-const SEATS_SHOWN = 8000, BUSY = 0.62;
 const Y_AXIS = V(0, 1, 0);
 
 export const clamp01 = (k: number) => Math.max(0, Math.min(1, k));
 export const smooth = (k: number) => { const q = clamp01(k); return q * q * (3 - 2 * q); };
 export const mixV = (a: V3, b: V3, k: number) => a.clone().lerp(b, k);
-
-// ---------------------------------------------------------------- textures
-function canvas(w: number, h: number) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  return [c, c.getContext('2d')!] as const;
-}
-/** Small repeatable random numbers (so the ground looks the same every time). */
-function rng(seed: number) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
-
-function grassTexture(): THREE.Texture {
-  const N = 2048, SPAN = 160;
-  const [c, g] = canvas(N, N);
-  const px = N / SPAN;
-  const r = rng(7);
-  g.fillStyle = '#7d8087'; g.fillRect(0, 0, N, N);
-  // Outfield.
-  g.save();
-  g.beginPath(); g.arc(N / 2, N / 2, (BOUNDARY + 2.2) * px, 0, Math.PI * 2); g.clip();
-  g.fillStyle = '#3f774b'; g.fillRect(0, 0, N, N);
-  // Mown in bands both ways: a soft chequerboard.
-  const band = 5 * px;
-  for (let i = 0; i * band < N; i++) {
-    g.fillStyle = i % 2 ? 'rgba(255,255,220,0.07)' : 'rgba(0,30,10,0.07)';
-    g.fillRect(0, i * band, N, band);
-    g.fillStyle = i % 2 ? 'rgba(255,255,220,0.035)' : 'rgba(0,30,10,0.035)';
-    g.fillRect(i * band, 0, band, N);
-  }
-  for (let i = 0; i < 26000; i++) {
-    g.fillStyle = r() < 0.5 ? 'rgba(255,255,200,0.05)' : 'rgba(0,25,0,0.06)';
-    g.fillRect(r() * N, r() * N, 1 + r() * 2, 1 + r() * 2);
-  }
-  // The square: the mown block the pitches are cut on.
-  g.fillStyle = 'rgba(205,205,130,0.20)';
-  g.fillRect(N / 2 - 15 * px, N / 2 - 11 * px, 30 * px, 22 * px);
-  g.restore();
-  // Just outside the rope: a darker strip of grass before the fence.
-  g.lineWidth = 2.2 * px; g.strokeStyle = '#346140';
-  g.beginPath(); g.arc(N / 2, N / 2, (BOUNDARY + 1.1) * px, 0, Math.PI * 2); g.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-function pitchTexture(): THREE.Texture {
-  const L = PITCH.stumpsGap + 2 * 2.44, W = 2048, H = 256;
-  const [c, g] = canvas(W, H);
-  const px = W / L, py = H / (PITCH.halfWidth * 2);
-  const r = rng(11);
-  g.fillStyle = '#cdb780'; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 2600; i++) {
-    g.fillStyle = r() < 0.5 ? 'rgba(255,245,200,0.10)' : 'rgba(120,95,50,0.08)';
-    g.fillRect(r() * W, r() * H, 8 + r() * 60, 1 + r() * 2);
-  }
-  const X = (x: number) => (x + 2.44) * px;
-  const Yc = (y: number) => H / 2 + y * py;
-  // Wear: the bowlers' landing areas and the batters' guard marks.
-  const scuff = (x: number, y: number, rx: number, ry: number, a: number) => {
-    const gr = g.createRadialGradient(X(x), Yc(y), 0, X(x), Yc(y), rx * px);
-    gr.addColorStop(0, `rgba(120,96,58,${a})`); gr.addColorStop(1, 'rgba(120,96,58,0)');
-    g.save(); g.translate(X(x), Yc(y)); g.scale(1, (ry * py) / (rx * px)); g.translate(-X(x), -Yc(y));
-    g.fillStyle = gr; g.fillRect(X(x) - rx * px, Yc(y) - rx * px, 2 * rx * px, 2 * rx * px); g.restore();
-  };
-  for (const x of [BOWLER_POPPING_X + 0.4, BATTER_POPPING_X - 0.4]) { scuff(x, 0.45, 1.3, 0.35, 0.5); scuff(x, -0.45, 1.3, 0.35, 0.5); }
-  scuff(BATTER_POPPING_X + 0.3, 0, 0.5, 0.3, 0.45); scuff(BOWLER_POPPING_X - 0.3, 0, 0.5, 0.3, 0.45);
-  scuff(X_END - 6, 0, 2.6, 0.5, 0.18); scuff(6, 0, 2.6, 0.5, 0.18);
-  // Creases.
-  g.strokeStyle = '#fdfdf6'; g.lineWidth = Math.max(2, 0.05 * px);
-  const ln = (x0: number, y0: number, x1: number, y1: number) => { g.beginPath(); g.moveTo(X(x0), Yc(y0)); g.lineTo(X(x1), Yc(y1)); g.stroke(); };
-  for (const [stumps, pop, back] of [[0, BOWLER_POPPING_X, -2.44], [X_END, BATTER_POPPING_X, X_END + 2.44]] as const) {
-    ln(stumps, -1.32, stumps, 1.32);
-    ln(pop, -PITCH.halfWidth, pop, PITCH.halfWidth);
-    ln(pop, -1.32, back, -1.32); ln(pop, 1.32, back, 1.32);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-function crowdTexture(full: number): THREE.Texture {
-  const W = 1024, H = 256;
-  const [c, g] = canvas(W, H);
-  const r = rng(23);
-  g.fillStyle = '#39424f'; g.fillRect(0, 0, W, H);
-  const shirts = ['#e8e4d8', '#d9534f', '#f0c040', '#4f8fd9', '#58a65c', '#f2f2f2', '#c9773c', '#8a6fc0', '#2d3440', '#e79ab0'];
-  const rows = 22, cols = 128;
-  for (let y = 0; y < rows; y++) {
-    // Aisles and a lighter concourse band.
-    for (let x = 0; x < cols; x++) {
-      if (x % 16 === 0) continue;
-      const fill = r() < full;
-      g.fillStyle = fill ? shirts[Math.floor(r() * shirts.length)] : '#566273';
-      g.fillRect(x * (W / cols) + 1, 14 + y * ((H - 28) / rows), W / cols - 2, (H - 28) / rows - 3);
-      if (fill) { g.fillStyle = '#caa07c'; g.fillRect(x * (W / cols) + 2, 14 + y * ((H - 28) / rows) - 1, W / cols - 4, 2); }
-    }
-  }
-  g.fillStyle = '#e9e6dc'; g.fillRect(0, 0, W, 8);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.repeat.set(5, 1);
-  t.anisotropy = 4;
-  return t;
-}
-
-/** A tile of grass blades, mostly white (no change when multiplied) with darker strokes. */
-function grassDetailTexture(): THREE.Texture {
-  const N = 256;
-  const [c, g] = canvas(N, N);
-  const r = rng(31);
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, N, N);
-  for (let i = 0; i < 5200; i++) {
-    const x = r() * N, y = r() * N, l = 2 + r() * 5, a = r() * Math.PI;
-    const v = 165 + Math.floor(r() * 60);
-    g.strokeStyle = r() < 0.75 ? `rgb(${v - 24},${v},${v - 32})` : 'rgb(255,255,240)';
-    g.lineWidth = 0.6 + r() * 0.8;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(90, 90);
-  t.anisotropy = 8;
-  return t;
-}
-
-/** The big screen: a replay caption. */
-function screenTexture(): THREE.Texture {
-  const [c, g] = canvas(512, 186);
-  const gr = g.createLinearGradient(0, 0, 0, 186);
-  gr.addColorStop(0, '#0e2a4a'); gr.addColorStop(1, '#061527');
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 186);
-  g.fillStyle = '#ffd34d'; g.fillRect(0, 150, 512, 8);
-  g.fillStyle = '#ffffff';
-  g.font = 'bold 84px "Barlow Condensed", Arial Narrow, sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('REPLAY', 256, 80);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-function boardsTexture(): THREE.Texture {
-  const W = 1024, H = 32;
-  const [c, g] = canvas(W, H);
-  const cols = ['#1f4e8c', '#f3f1e8', '#b8312f', '#f3f1e8', '#1d6b47', '#f3f1e8', '#e0a526', '#f3f1e8'];
-  const n = 16;
-  for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect((i * W) / n, 0, W / n - 2, H); }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.repeat.set(6, 1);
-  return t;
-}
-
-// ---------------------------------------------------------------- the ground
-export interface World {
-  scene: THREE.Scene;
-  sun: THREE.DirectionalLight;
-  hemi: THREE.HemisphereLight;
-  sky: THREE.Mesh;
-  clouds: THREE.Group;
-  /** Set the shape of the ground, and how many people are in (a busy ground if left out). */
-  setGround(rope: Rope, crowd?: number): void;
-  /** Set the light for the weather: 0 clear to 1 overcast, by day, at dusk or under floodlights. */
-  setWeather(cloud: number, light?: Light): void;
-}
-
-/** A surface of revolution about the vertical axis through the middle of the ground. */
-function ring(profile: [number, number][], mat: THREE.Material, segs = 96) {
-  const geo = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), segs);
-  const m = new THREE.Mesh(geo, mat);
-  m.rotation.x = Math.PI / 2;
-  m.position.set(MID, 0, 0);
-  return m;
-}
-
-export function buildWorld(): World {
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#cfe0ea', 160, 520);
-
-  // Sky dome with a gradient to the horizon.
-  const skyGeo = new THREE.SphereGeometry(480, 32, 16);
-  const skyMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color('#4f8fd0') }, low: { value: new THREE.Color('#d6e8f2') } },
-    vertexShader: 'varying float h; void main(){ h = normalize(position).z; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 low; varying float h; void main(){ float k = pow(clamp(h,0.0,1.0),0.55); gl_FragColor = vec4(mix(low, top, k),1.0); }',
-  });
-  const sky = new THREE.Mesh(skyGeo, skyMat);
-  sky.position.set(MID, 0, 0);
-  scene.add(sky);
-
-  // Clouds: flat soft blobs high up.
-  const clouds = new THREE.Group();
-  const [cc, cg] = canvas(128, 128);
-  const gr = cg.createRadialGradient(64, 64, 4, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  cg.fillStyle = gr; cg.fillRect(0, 0, 128, 128);
-  const cloudTex = new THREE.CanvasTexture(cc);
-  const cr = rng(5);
-  for (let i = 0; i < 46; i++) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false, opacity: 0.85 }));
-    const a = cr() * Math.PI * 2, d = 120 + cr() * 300;
-    m.position.set(MID + Math.cos(a) * d, Math.sin(a) * d, 120 + cr() * 60);
-    m.scale.set(70 + cr() * 110, 40 + cr() * 50, 1);
-    m.rotation.x = Math.PI; // face down
-    m.userData.order = cr();
-    clouds.add(m);
-  }
-  scene.add(clouds);
-
-  // Light.
-  const hemi = new THREE.HemisphereLight('#dcebff', '#476d4b', 1.5);
-  hemi.position.set(0, 0, 1);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff3dc', 2.6);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  const sc = sun.shadow.camera;
-  sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 10; sc.far = 220;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.02;
-  scene.add(sun, sun.target);
-
-  // The ground is built round, with a 65 m rope, then stretched to the shape of the real one.
-  const arena = new THREE.Group();
-  scene.add(arena);
-  // Outfield, out to the foot of the stands.
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 96), new THREE.MeshLambertMaterial({ map: grassTexture() }));
-  // The texture spans 160 m; the circle's UVs span its 160 m diameter.
-  ground.position.set(MID, 0, 0);
-  ground.receiveShadow = true;
-  arena.add(ground);
-
-  // Close up, the grass needs texture of its own: a fine, tiled pattern of blades multiplied over the outfield.
-  const detail = new THREE.Mesh(new THREE.CircleGeometry(BOUNDARY + 2.2, 96), new THREE.MeshBasicMaterial({
-    map: grassDetailTexture(), transparent: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
-  }));
-  detail.position.set(MID, 0, 0.003);
-  detail.renderOrder = 1;
-  arena.add(detail);
-
-  const L = PITCH.stumpsGap + 2 * 2.44;
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(L, PITCH.halfWidth * 2), new THREE.MeshLambertMaterial({ map: pitchTexture() }));
-  pitch.position.set(MID, 0, 0.006);
-  pitch.receiveShadow = true;
-  scene.add(pitch);
-
-  // The rope.
-  const rope = new THREE.Mesh(new THREE.TorusGeometry(BOUNDARY, 0.11, 8, 160), new THREE.MeshLambertMaterial({ color: '#f6f4ea' }));
-  rope.position.set(MID, 0, 0.09);
-  arena.add(rope);
-
-  // Advertising boards, stands with a crowd, and a roof.
-  const boards = ring([[BOUNDARY + 2.3, 0], [BOUNDARY + 2.3, 0.85]], new THREE.MeshLambertMaterial({ map: boardsTexture(), side: THREE.DoubleSide }), 128);
-  arena.add(boards);
-  const concrete = new THREE.MeshLambertMaterial({ color: '#9aa0a8', side: THREE.DoubleSide });
-  arena.add(ring([[70, 0], [70, 1.6], [72.5, 1.6]], concrete));
-  const seats = new THREE.MeshLambertMaterial({ map: crowdTexture(BUSY), side: THREE.DoubleSide });
-  arena.add(ring([[72.5, 1.6], [98, 17]], seats));
-  arena.add(ring([[98, 17], [98, 23], [101, 23], [101, 0]], new THREE.MeshLambertMaterial({ color: '#7f8791', side: THREE.DoubleSide })));
-  const roof = ring([[84, 22.5], [103, 26], [103, 25.4], [84, 22]], new THREE.MeshLambertMaterial({ color: '#eef0f2', side: THREE.DoubleSide }));
-  arena.add(roof);
-  // Roof posts.
-  const postMat = new THREE.MeshLambertMaterial({ color: '#d7dbe0' });
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2;
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9, 6), postMat);
-    p.rotation.x = Math.PI / 2;
-    p.position.set(MID + Math.cos(a) * 98.5, Math.sin(a) * 98.5, 19.5);
-    arena.add(p);
-  }
-  // Sightscreens behind each bowler's arm.
-  const white = new THREE.MeshLambertMaterial({ color: '#fbfbf7' });
-  for (const s of [-1, 1]) {
-    const scr = new THREE.Mesh(new THREE.BoxGeometry(0.4, 12, 7), white);
-    scr.position.set(MID + s * (BOUNDARY + 3.6), 0, 4.2);
-    arena.add(scr);
-  }
-  // A big screen above the stand at one end.
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(22, 8), new THREE.MeshBasicMaterial({ map: screenTexture(), fog: false }));
-  screen.position.set(MID, BOUNDARY + 38, 31);
-  screen.rotation.x = Math.PI / 2;
-  screen.rotation.y = Math.PI;
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(23, 1.2, 9), new THREE.MeshLambertMaterial({ color: '#2b3038' }));
-  frame.position.set(MID, BOUNDARY + 38.7, 31);
-  const legs = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 9), new THREE.MeshLambertMaterial({ color: '#2b3038' }));
-  legs.position.set(MID, BOUNDARY + 38.7, 22.5);
-  arena.add(frame, screen, legs);
-  // Floodlight towers.
-  const dark = new THREE.MeshLambertMaterial({ color: '#5d646e' });
-  const lamp = new THREE.MeshBasicMaterial({ color: '#fffbe8', fog: false });
-  const halos: THREE.Sprite[] = [];
-  for (let i = 0; i < 4; i++) {
-    const a = Math.PI / 4 + (i * Math.PI) / 2;
-    const cx = MID + Math.cos(a) * 108, cy = Math.sin(a) * 108;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 52, 8), dark);
-    pole.rotation.x = Math.PI / 2; pole.position.set(cx, cy, 26);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 11, 7), dark);
-    head.position.set(cx, cy, 54); head.rotation.z = a;
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), lamp);
-    glow.position.set(cx - Math.cos(a) * 0.7, cy - Math.sin(a) * 0.7, 54);
-    glow.lookAt(MID, 0, 30);
-    // The glare around the lamps when they're on.
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, color: '#fff8e0', transparent: true, opacity: 0.55, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-    halo.position.copy(glow.position); halo.scale.set(30, 22, 1); halo.visible = false;
-    halos.push(halo);
-    arena.add(pole, head, glow, halo);
-  }
-
-  let shape: Rope = ROUND_ROPE, full = BUSY;
-  const setGround = (rope: Rope, crowd?: number) => {
-    if (rope.straight !== shape.straight || rope.square !== shape.square) {
-      shape = rope;
-      const sx = rope.straight / BOUNDARY;
-      arena.scale.set(sx, rope.square / BOUNDARY, 1);
-      arena.position.x = MID * (1 - sx); // stays centred on the pitch
-    }
-    const want = crowd === undefined ? BUSY : Math.max(0.03, Math.min(0.9, crowd / SEATS_SHOWN));
-    if (Math.abs(want - full) > 0.005) { full = want; seats.map!.dispose(); seats.map = crowdTexture(full); }
-  };
-
-  const setWeather = (cloud: number, light: Light = 'day') => {
-    const k = clamp01(cloud);
-    sun.intensity = 2.9 - 2.1 * k;
-    sun.color.set(k > 0.6 ? '#f1f1ee' : '#fff3dc');
-    hemi.intensity = 1.35 + 0.75 * k;
-    (skyMat.uniforms.top.value as THREE.Color).set('#4f8fd0').lerp(new THREE.Color('#8f9aa6'), k);
-    (skyMat.uniforms.low.value as THREE.Color).set('#d6e8f2').lerp(new THREE.Color('#c4cad0'), k);
-    scene.fog!.color.set('#cfe0ea').lerp(new THREE.Color('#c0c6cc'), k);
-    const show = 0.12 + 0.88 * k;
-    for (const m of clouds.children as THREE.Mesh[]) {
-      m.visible = (m.userData.order as number) < show;
-      const mat = m.material as THREE.MeshBasicMaterial;
-      mat.color.set('#ffffff').lerp(new THREE.Color('#aeb4bb'), k * 0.8);
-      mat.opacity = 0.75 + 0.2 * k;
-    }
-    for (const h of halos) h.visible = light !== 'day';
-    if (light === 'day') return;
-    // The floodlights take over from the sun: white, from high up, with softer shadows.
-    const night = light === 'night';
-    sun.intensity = night ? 1.9 : 1.6;
-    sun.color.set(night ? '#eef3ff' : '#ffe3c4');
-    hemi.intensity = night ? 1.25 : 1.3;
-    (skyMat.uniforms.top.value as THREE.Color).set(night ? '#050914' : '#2b3a66').lerp(new THREE.Color(night ? '#0c1018' : '#4a5160'), k);
-    (skyMat.uniforms.low.value as THREE.Color).set(night ? '#16203a' : '#f0a070').lerp(new THREE.Color(night ? '#1c222e' : '#a08d8c'), k);
-    scene.fog!.color.set(night ? '#121a2c' : '#a98d8c');
-    for (const m of clouds.children as THREE.Mesh[]) {
-      const mat = m.material as THREE.MeshBasicMaterial;
-      mat.color.set(night ? '#1d2436' : '#d99a86');
-      mat.opacity = night ? 0.35 : 0.6;
-    }
-  };
-  setWeather(0.3);
-  return { scene, sun, hemi, sky, clouds, setGround, setWeather };
-}
 
 // ---------------------------------------------------------------- stumps
 const STUMP_Y = [-0.105, 0, 0.105];
@@ -390,23 +31,27 @@ export class Wicket {
   group = new THREE.Group();
   private stumps: THREE.Mesh[] = [];
   private bails: THREE.Mesh[] = [];
+  private wood = new THREE.MeshPhysicalMaterial({ ...stumpMaps(), clearcoat: 0.6, clearcoatRoughness: 0.25, emissive: '#ff1a08', emissiveIntensity: 0 });
   x: number;
+  /** Under lights the stumps have LEDs in them. */
+  lit = false;
   constructor(x: number) {
     this.x = x;
-    const wood = new THREE.MeshLambertMaterial({ color: '#f1e3bd' });
-    const bailWood = new THREE.MeshLambertMaterial({ color: '#d9a548' });
+    // Varnished wood; the bails and stumps light up when broken in a day-night match.
+    const wood = this.wood;
     for (let i = 0; i < 3; i++) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 1, 10), wood);
+      const m = new THREE.Mesh(stumpShape(), wood);
       m.castShadow = true;
       this.stumps.push(m); this.group.add(m);
     }
     for (let i = 0; i < 2; i++) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 8), bailWood);
+      const m = new THREE.Mesh(bailShape(), wood);
       m.castShadow = true;
       this.bails.push(m); this.group.add(m);
     }
     this.rest();
   }
+  /** Put a unit-tall piece between its foot `a` and its top `b`. */
   private place(m: THREE.Mesh, a: V3, b: V3) {
     const d = b.clone().sub(a);
     const len = d.length() || 1e-6;
@@ -417,11 +62,13 @@ export class Wicket {
   /** Standing, bails on. */
   rest() {
     const h = PITCH.stumpsHeight;
+    this.wood.emissiveIntensity = 0;
     STUMP_Y.forEach((y, i) => this.place(this.stumps[i], V(this.x, y, 0), V(this.x, y, h)));
     BAIL_Y.forEach((y, i) => this.place(this.bails[i], V(this.x, y - 0.054, h + 0.008), V(this.x, y + 0.054, h + 0.008)));
   }
   /** From the engine's stump simulation. */
   setFrame(stumps: { a: { x: number; y: number; z: number }; b: { x: number; y: number; z: number } }[], bails: { a: { x: number; y: number; z: number }; b: { x: number; y: number; z: number } }[]) {
+    this.wood.emissiveIntensity = this.lit ? 3.4 : 0;
     stumps.forEach((s, i) => this.stumps[i] && this.place(this.stumps[i], V(s.a.x, s.a.y, s.a.z), V(s.b.x, s.b.y, s.b.z)));
     bails.forEach((s, i) => this.bails[i] && this.place(this.bails[i], V(s.a.x, s.a.y, s.a.z), V(s.b.x, s.b.y, s.b.z)));
   }
@@ -429,6 +76,7 @@ export class Wicket {
   broken(dt: number, dirX: number) {
     const h = PITCH.stumpsHeight;
     const lean = Math.min(0.5, dt * 3) * dirX;
+    this.wood.emissiveIntensity = this.lit ? 3.4 : 0;
     STUMP_Y.forEach((y, i) => {
       const l = i === 1 ? lean : lean * 0.25;
       this.place(this.stumps[i], V(this.x, y, 0), V(this.x + Math.sin(l) * h, y, Math.cos(l) * h));
@@ -561,28 +209,6 @@ export function jointsOf(p: Pose, h: number): Joints {
   return { up, across, front, hipAcross, hipFront, side };
 }
 
-const geoCache = new Map<string, THREE.BufferGeometry>();
-function sphere(r: number): THREE.BufferGeometry {
-  const k = `s${r}`;
-  let g = geoCache.get(k);
-  if (!g) { g = new THREE.SphereGeometry(r, 16, 12); geoCache.set(k, g); }
-  return g;
-}
-const matCache = new Map<string, THREE.MeshLambertMaterial>();
-export function mat(color: string): THREE.MeshLambertMaterial {
-  let m = matCache.get(color);
-  if (!m) { m = new THREE.MeshLambertMaterial({ color }); matCache.set(color, m); }
-  return m;
-}
-/** Cloth and skin: a soft, physically based finish (cloth rough, skin a touch of sheen). */
-const stdCache = new Map<string, THREE.MeshStandardMaterial>();
-function cloth(color: string, roughness = 0.82): THREE.MeshStandardMaterial {
-  const k = `${color}|${roughness}`;
-  let m = stdCache.get(k);
-  if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }); stdCache.set(k, m); }
-  return m;
-}
-
 export interface Kit {
   shirt: string; trousers: string; skin: string;
   /** Cap or helmet colour; a helmet has a grille. */
@@ -602,13 +228,13 @@ export function skinFor(name: string): string {
 
 // ---------------------------------------------------------------- the rig
 // Each figure is a skinned mesh: one smooth body over a skeleton of ten bones
-// (torso, neck, and two bones in each arm and leg). The replay poses the body
+// (torso, neck, and two bones in each arm and leg) and five rigid ones for the
+// hands, feet and head. The replay poses the body
 // from a handful of points (pelvis, chest, head, hands, feet); inverse
 // kinematics finds the elbows and knees, and every bone is then set from the
 // two joints it spans. Skin near a joint is shared between the two bones that
 // meet there, so knees, elbows, hips and shoulders bend smoothly instead of
-// showing the seams of separate pieces. Hands, shoes and the head (with its
-// cap or helmet) are rigid.
+// showing the seams of separate pieces.
 
 type BoneName = 'torso' | 'neck' | 'uaL' | 'faL' | 'thL' | 'shL' | 'uaR' | 'faR' | 'thR' | 'shR';
 const BONES: BoneName[] = ['torso', 'neck', 'uaL', 'faL', 'thL', 'shL', 'uaR', 'faR', 'thR', 'shR'];
@@ -665,117 +291,157 @@ function rest() {
   return restCache;
 }
 
-/** One ring of a tube: t along the bone (0 at its start, 1 at its end), half-widths across and front-to-back, and an offset to the front. */
-type Ring = [t: number, rx: number, rz: number, front?: number];
-/**
- * A smooth tube around a bone, built in the rest pose and skinned: near each
- * end the skin is shared with the bone that joins there. `bulge` shapes the
- * front of a pad (vertical ridges).
- */
-function tube(bone: BoneName, rings: Ring[], opts: { segs?: number; ridges?: number; frontOnly?: boolean; blend?: number } = {}): THREE.BufferGeometry {
-  const segs = opts.segs ?? 18;
-  const blend = opts.blend ?? 0.22;
-  const { mats } = rest();
-  const M = mats[BI[bone]];
-  const len = REST_LEN[bone];
-  const pos: number[] = [], nrm: number[] = [], skinI: number[] = [], skinW: number[] = [], idx: number[] = [];
-  const p = new THREE.Vector3(), n = new THREE.Vector3();
-  const rot = new THREE.Matrix3().setFromMatrix4(M);
-  const parent = PARENT[bone], child = CHILD[bone];
-  const cols = segs + 1;
-  rings.forEach(([t, rx, rz, front = 0]) => {
-    for (let s = 0; s <= segs; s++) {
-      // Local frame: x across, y along, z front (the rest basis of the bone, before scaling).
-      const a = opts.frontOnly ? -Math.PI / 2 + (s / segs) * Math.PI : (s / segs) * Math.PI * 2;
-      let rr = 1;
-      if (opts.ridges) rr += 0.06 * Math.max(0, Math.cos(a * opts.ridges * 2)) * Math.max(0, Math.sin(a + Math.PI / 2));
-      p.set(Math.sin(a) * rx * rr, t * len, Math.cos(a) * rz * rr + front);
-      p.applyMatrix4(M);
-      pos.push(p.x, p.y, p.z);
-      // Smooth normals straight from the ellipse (no seam where the ring closes).
-      n.set(Math.sin(a) / rx, 0, Math.cos(a) / rz).applyMatrix3(rot).normalize();
-      nrm.push(n.x, n.y, n.z);
-      // Weights: share with the parent near the start and the child near the end.
-      let wp = 0, wc = 0;
-      if (parent && t < blend) wp = 0.5 * (1 - smooth(Math.max(0, t) / blend)) + (t < 0 ? Math.min(0.4, -t * 2) : 0);
-      if (child && t > 1 - blend) wc = 0.5 * smooth((Math.min(1, t) - (1 - blend)) / blend);
-      skinI.push(BI[bone], parent ? BI[parent] : 0, child ? BI[child] : 0, 0);
-      skinW.push(1 - wp - wc, wp, wc, 0);
+// ---------------------------------------------------------------- the body's surfaces
+// A figure is drawn in a few layers, one material each: cloth, skin, padded
+// gear and, for batters, the helmet's shell and steel. Colours are painted on
+// the vertices, so every figure shares the same materials, and hands, shoes and
+// headgear ride on bones of their own, so each layer is a single draw.
+type Layer = 'cloth' | 'skin' | 'gear' | 'shell' | 'steel';
+const RIGID = ['handL', 'handR', 'footL', 'footR', 'head'] as const;
+const rigidBone = (n: (typeof RIGID)[number]) => BONES.length + RIGID.indexOf(n);
+
+function layerMaterial(layer: Layer, skin: string): THREE.Material {
+  return once(`m-${layer}${layer === 'skin' ? skin : ''}`, () => {
+    switch (layer) {
+      case 'cloth': return new THREE.MeshStandardMaterial({ ...clothMaps(), vertexColors: true, side: THREE.DoubleSide });
+      case 'skin': return new THREE.MeshPhysicalMaterial({ ...skinMaps(skin), sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ff9a78') });
+      case 'gear': return new THREE.MeshStandardMaterial({ ...leatherMaps(), vertexColors: true });
+      case 'shell': return new THREE.MeshPhysicalMaterial({ ...shellMaps(), vertexColors: true, clearcoat: 0.9, clearcoatRoughness: 0.12, side: THREE.DoubleSide });
+      default: return new THREE.MeshStandardMaterial({ ...shellMaps(), color: '#9aa1a8', metalness: 0.9 });
     }
   });
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let s = 0; s < segs; s++) {
-      const a = r * cols + s, b = a + 1, c = a + cols, d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
+}
+
+type Weight = [bone: number, w: number];
+/** Hang a shape on bones: `at` gives each vertex's weights (all on one bone if it's a number), and paint it one colour. */
+function rig(g0: THREE.BufferGeometry, at: number | Weight[][], colour: string): THREE.BufferGeometry {
+  const g = g0.clone(), n = g.getAttribute('position').count;
+  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), col = new Float32Array(n * 3), c = new THREE.Color(colour);
+  for (let i = 0; i < n; i++) {
+    (typeof at === 'number' ? [[at, 1] as Weight] : at[i]).forEach(([b, w], k) => { si[i * 4 + k] = b; sw[i * 4 + k] = w; });
+    c.toArray(col, i * 3);
   }
-  // Close the ends with a fan to the middle of the end ring.
-  const cap = (r: number, flip: boolean) => {
-    const base = r * cols;
-    let cx = 0, cy = 0, cz = 0;
-    for (let s = 0; s < segs; s++) { cx += pos[(base + s) * 3]; cy += pos[(base + s) * 3 + 1]; cz += pos[(base + s) * 3 + 2]; }
-    const ci = pos.length / 3;
-    pos.push(cx / segs, cy / segs, cz / segs);
-    const ax = new THREE.Vector3(0, flip ? 1 : -1, 0).applyMatrix3(rot).normalize();
-    nrm.push(ax.x, ax.y, ax.z);
-    skinI.push(...skinI.slice((base) * 4, base * 4 + 4)); skinW.push(...skinW.slice(base * 4, base * 4 + 4));
-    for (let s = 0; s < segs; s++) flip ? idx.push(ci, base + s + 1, base + s) : idx.push(ci, base + s, base + s + 1);
-  };
-  if (!opts.frontOnly) { cap(0, false); cap(rings.length - 1, true); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinI, 4));
-  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinW, 4));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setIndex(idx);
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
   return g;
 }
 
-/** Body parts by what they're made of; cached, as every figure shares the same shapes. */
-let bodyCache: Record<string, THREE.BufferGeometry> | null = null;
-function bodyParts() {
-  if (bodyCache) return bodyCache;
-  const merge = (gs: THREE.BufferGeometry[]) => {
-    // Simple merge: positions, skinning and indices.
-    const out = new THREE.BufferGeometry();
-    const names = ['position', 'normal', 'skinIndex', 'skinWeight'];
-    const arrays: Record<string, number[]> = { position: [], normal: [], skinIndex: [], skinWeight: [] };
-    const idx: number[] = [];
-    let off = 0;
-    for (const g of gs) {
-      for (const n of names) arrays[n].push(...Array.from(g.getAttribute(n).array as ArrayLike<number>));
-      for (const i of Array.from(g.getIndex()!.array as ArrayLike<number>)) idx.push(i + off);
-      off += g.getAttribute('position').count;
-    }
-    out.setAttribute('position', new THREE.Float32BufferAttribute(arrays.position, 3));
-    out.setAttribute('normal', new THREE.Float32BufferAttribute(arrays.normal, 3));
-    out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(arrays.skinIndex, 4));
-    out.setAttribute('skinWeight', new THREE.Float32BufferAttribute(arrays.skinWeight, 4));
-    out.setIndex(idx);
-    return out;
-  };
-  const arm = (sd: 'L' | 'R') => tube(`ua${sd}` as BoneName, [[-0.16, 0.05, 0.05], [0, 0.06, 0.058], [0.3, 0.054, 0.056], [0.7, 0.046, 0.046], [1.02, 0.04, 0.042]]);
-  const fore = (sd: 'L' | 'R') => tube(`fa${sd}` as BoneName, [[-0.04, 0.041, 0.043], [0.25, 0.044, 0.042], [0.7, 0.035, 0.032], [1.0, 0.028, 0.025]]);
-  const thigh = (sd: 'L' | 'R') => tube(`th${sd}` as BoneName, [[-0.12, 0.1, 0.1], [0, 0.095, 0.098], [0.45, 0.08, 0.082], [0.85, 0.062, 0.064], [1.03, 0.058, 0.06]]);
-  const shin = (sd: 'L' | 'R') => tube(`sh${sd}` as BoneName, [[-0.03, 0.057, 0.06], [0.3, 0.056, 0.062, -0.012], [0.65, 0.045, 0.046, -0.005], [1.0, 0.04, 0.042]]);
-  const pad = (sd: 'L' | 'R') => tube(`sh${sd}` as BoneName, [[-0.22, 0.07, 0.06, 0.03], [-0.1, 0.085, 0.07, 0.04], [0.1, 0.088, 0.075, 0.035], [0.6, 0.085, 0.07, 0.03], [0.98, 0.075, 0.06, 0.035], [1.04, 0.06, 0.04, 0.035]], { ridges: 3, segs: 24 });
-  const waist = () => tube('torso', [[-0.24, 0.07, 0.07], [-0.14, 0.15, 0.105], [0.0, 0.172, 0.118], [0.12, 0.168, 0.116]], { segs: 24 });
-  bodyCache = {
-    // Shirt from the waistband up, trousers from the waist down; collar and neck in skin.
-    shirt: merge([
-      tube('torso', [[0.06, 0.168, 0.116], [0.25, 0.152, 0.104], [0.55, 0.172, 0.114, 0.006], [0.8, 0.198, 0.122, 0.01], [0.95, 0.212, 0.112], [1.04, 0.17, 0.085], [1.1, 0.075, 0.06]], { segs: 24 }),
-      arm('L'), arm('R'),
-    ]),
-    trousers: merge([waist(), thigh('L'), thigh('R'), shin('L'), shin('R')]),
-    // With pads on, the trousers only show down to the knee.
-    trousersToKnee: merge([waist(), thigh('L'), thigh('R')]),
-    skin: merge([tube('neck', [[0.05, 0.05, 0.05], [0.35, 0.048, 0.05], [0.62, 0.045, 0.046]], { segs: 10 }), fore('L'), fore('R')]),
-    pads: merge([pad('L'), pad('R')]),
-    // A collar and a V of team colour at the neck.
-    collar: tube('torso', [[1.0, 0.19, 0.1], [1.045, 0.172, 0.088], [1.075, 0.12, 0.075], [1.1, 0.078, 0.062]], { segs: 24 }),
-  };
-  return bodyCache;
+/** One ring of a limb: `s` along it (0 to 1 is the first bone, 1 to 2 the second), half-widths across and front-to-back, and an offset to the front. */
+type Ring = [s: number, rx: number, rz: number, front?: number];
+/** The ring at `s`, eased between the ones given. */
+function ringAt(rings: Ring[], s: number): [number, number, number] {
+  let i = 0;
+  while (i < rings.length - 2 && rings[i + 1][0] < s) i++;
+  const a = rings[i], b = rings[i + 1], k = smooth((s - a[0]) / (b[0] - a[0] || 1));
+  const m = (n: 1 | 2 | 3) => (a[n] ?? 0) + ((b[n] ?? 0) - (a[n] ?? 0)) * k;
+  return [m(1), m(2), m(3)];
 }
+interface LimbOpts { colour: string; rows?: number; segs?: number; tiles?: number; folds?: number; skin?: boolean }
+/**
+ * One smooth sleeve of skin or cloth over one bone or two, built in the rest
+ * pose. Near each joint it is shared by the bones that meet there, so elbows,
+ * knees, hips and shoulders bend without seams. `folds` pushes creases into it.
+ */
+function limb(bones: [BoneName, BoneName?], rings: Ring[], o: LimbOpts): THREE.BufferGeometry {
+  const { mats } = rest(), [A, B] = bones, parent = PARENT[A];
+  const s0 = rings[0][0], s1 = rings[rings.length - 1][0];
+  const weights: Weight[][] = [], off = new THREE.Vector3();
+  const segs = Math.round((o.segs ?? 16) * (LITE ? 0.7 : 1)), rows = Math.round((o.rows ?? 14) * (LITE ? 0.7 : 1));
+  const g = grid(segs, rows, (u, v, p) => {
+    const s = s0 + (s1 - s0) * v, [rx, rz, front] = ringAt(rings, s), a = u * Math.PI * 2;
+    const second = B !== undefined && s > 1, bone = second ? B : A;
+    p.set(Math.sin(a) * rx, (second ? s - 1 : s) * REST_LEN[bone], Math.cos(a) * rz + front).applyMatrix4(mats[BI[bone]]);
+    if (o.folds) {
+      // Creases gather at the joints and hems.
+      const near = 0.55 + 0.9 * Math.exp(-(((s - 1) / 0.22) ** 2)) + 0.4 * Math.exp(-(((s - s1) / 0.2) ** 2));
+      off.set(Math.sin(a), 0, Math.cos(a)).transformDirection(mats[BI[bone]]).multiplyScalar(noise3(p.x * 11 + 3, p.y * 11, p.z * 26) * o.folds * near);
+      p.add(off);
+    }
+    const w: Weight[] = [];
+    const wB = B === undefined ? 0 : smooth((s - 0.8) / 0.4);
+    const wP = parent && s < 0.22 ? 0.5 * (1 - smooth(Math.max(0, s) / 0.22)) + (s < 0 ? Math.min(0.4, -s * 2) : 0) : 0;
+    w.push([BI[A], 1 - wB - wP]);
+    if (wB) w.push([BI[B!], wB]);
+    if (wP) w.push([BI[parent!], wP]);
+    weights.push(w);
+  }, { closed: true, uv: (u, v) => [u * (o.tiles ?? 1), o.skin ? 0.02 + v * (SKIN_STRIP - 0.04) : v * (o.tiles ?? 1) * 0.9] });
+  return rig(g, weights, o.colour);
+}
+
+/** A batting pad: canes down the front, knee rolls and a top hat, wrapped round the shin and rigid. */
+function pad(bone: BoneName, colour: string): THREE.BufferGeometry[] {
+  const M = rest().mats[BI[bone]], b = BI[bone];
+  const outer: Ring[] = [[-0.36, 0.05, 0.04, 0.05], [-0.3, 0.07, 0.055, 0.045], [-0.08, 0.082, 0.07, 0.03], [0.1, 0.082, 0.072, 0.024], [0.6, 0.074, 0.066, 0.016], [0.95, 0.066, 0.062, 0.02], [1.06, 0.056, 0.05, 0.034]];
+  const body = grid(LITE ? 30 : 42, LITE ? 16 : 24, (u, v, p) => {
+    // Round the outside of the pad, then back along the inside.
+    const out = u < 0.7, k = out ? u / 0.7 : (1 - u) / 0.3, a = (k - 0.5) * 2 * 2.05;
+    const t = -0.36 + 1.42 * v, [rx, rz, front] = ringAt(outer, t);
+    const cane = out && t > 0.14 ? 0.008 * Math.abs(Math.cos(a * 3.4)) ** 0.6 : 0;
+    const rolls = out && t > -0.14 && t <= 0.14 ? 0.01 * Math.abs(Math.sin(((t + 0.14) / 0.28) * Math.PI * 3)) : 0;
+    const q = out ? 0.004 + cane + rolls : -0.007;
+    p.set(Math.sin(a) * (rx + q), t * 0.45, Math.cos(a) * (rz + q) + front).applyMatrix4(M);
+  }, { closed: true, uv: (u, v) => [u * 2, v * 2] });
+  const strap = (t: number) => grid(18, 2, (u, v, p) => {
+    const a = 1.95 + u * (Math.PI * 2 - 3.9), [rx, rz, f] = ringAt(outer, t);
+    p.set(Math.sin(a) * (rx - 0.004), (t + (v - 0.5) * 0.09) * 0.45, Math.cos(a) * (rz - 0.004) + f).applyMatrix4(M);
+  });
+  return [rig(body, b, colour), ...[0.2, 0.5, 0.85].map((t) => rig(strap(t), b, '#3b4048'))];
+}
+
+const hairOf = (skin: string) => (['#17110d', '#2a1c12', '#5a3b22', '#8a6236'])[skin === '#f0d2b4' ? 3 : skin === '#e8c4a0' ? 2 : skin === '#d9a77e' ? 1 : 0];
+
+/** Every layer of a figure in this kit, made once per kit. */
+export function layersFor(kit: Kit): Partial<Record<Layer, THREE.BufferGeometry>> {
+  const key = `kit|${kit.shirt}|${kit.trousers}|${hairOf(kit.skin)}|${kit.hat}|${kit.helmet}|${kit.widebrim}|${kit.pads}|${kit.gloves}|${kit.bigGloves}`;
+  return once(key, () => {
+    const L: Record<Layer, THREE.BufferGeometry[]> = { cloth: [], skin: [], gear: [], shell: [], steel: [] };
+    const { shirt, trousers } = kit, trim = kit.hat && !kit.widebrim ? kit.hat : shirt;
+    const both = <T>(f: (sd: 'L' | 'R') => T) => [f('L'), f('R')];
+    // Shirt: worn over the waistband, with a hem that flares, short sleeves and a collar.
+    L.cloth.push(limb(['torso'], [[-0.1, 0.15, 0.1], [-0.085, 0.186, 0.134], [0.1, 0.176, 0.126], [0.3, 0.162, 0.114], [0.58, 0.182, 0.12, 0.006], [0.82, 0.204, 0.124, 0.008], [0.93, 0.205, 0.114], [1.02, 0.175, 0.098], [1.11, 0.105, 0.078], [1.16, 0.05, 0.05]], { colour: shirt, rows: 26, segs: 28, tiles: 2, folds: 0.006 }));
+    L.cloth.push(...both((sd) => limb([`ua${sd}` as BoneName], [[-0.19, 0.001, 0.001], [-0.17, 0.034, 0.034], [-0.1, 0.06, 0.06], [0.06, 0.071, 0.069], [0.4, 0.063, 0.062], [0.84, 0.061, 0.06], [0.85, 0.04, 0.04]], { colour: shirt, rows: 14, folds: 0.004 })));
+    L.cloth.push(...both((sd) => limb([`ua${sd}` as BoneName], [[0.775, 0.05, 0.05], [0.78, 0.0645, 0.0635], [0.862, 0.0645, 0.0635], [0.865, 0.044, 0.044]], { colour: trim, rows: 6 })));
+    L.cloth.push(limb(['torso'], [[1.05, 0.12, 0.08], [1.055, 0.168, 0.102], [1.13, 0.112, 0.092, 0.004], [1.21, 0.078, 0.076, 0.006], [1.215, 0.058, 0.058, 0.004]], { colour: trim, rows: 9, segs: 24 }));
+    // Trousers: hips, and legs that run in one piece from hip to ankle.
+    L.cloth.push(limb(['torso'], [[-0.26, 0.05, 0.05], [-0.2, 0.12, 0.095], [-0.08, 0.17, 0.12], [0.06, 0.168, 0.118]], { colour: trousers, rows: 8, segs: 24, tiles: 2 }));
+    L.cloth.push(...both((sd) => limb([`th${sd}` as BoneName, `sh${sd}` as BoneName], [[-0.14, 0.07, 0.08], [0, 0.098, 0.106, -0.004], [0.45, 0.086, 0.092], [0.9, 0.068, 0.072], [1.05, 0.066, 0.07], [1.35, 0.066, 0.072, -0.01], [1.7, 0.058, 0.06, -0.006], [1.97, 0.06, 0.064], [1.98, 0.04, 0.04]], { colour: trousers, rows: 28, folds: 0.006 })));
+    // Skin: neck, arms from under the sleeve to the wrist, and the head.
+    L.skin.push(limb(['neck'], [[-0.2, 0.08, 0.07, -0.004], [0.1, 0.068, 0.066, -0.004], [0.42, 0.061, 0.064, -0.006], [0.72, 0.056, 0.06, -0.004]], { colour: '#fff', rows: 6, skin: true }));
+    L.skin.push(...both((sd) => limb([`ua${sd}` as BoneName, `fa${sd}` as BoneName], [[0.5, 0.045, 0.046], [0.9, 0.041, 0.042], [1.05, 0.042, 0.042], [1.25, 0.045, 0.043], [1.65, 0.035, 0.032], [2.0, 0.029, 0.025], [2.05, 0.02, 0.018]], { colour: '#fff', rows: 18, segs: 14, skin: true })));
+    L.skin.push(rig(headShape(), rigidBone('head'), '#fff'));
+    if (!kit.widebrim || kit.hat) L.cloth.push(rig(hairShape(), rigidBone('head'), hairOf(kit.skin)));
+    // Hands (a bare hand is mirrored so the thumbs point the same way in), and shoes.
+    const scale = kit.bigGloves ? 1.2 : 1;
+    for (const [i, bone] of (['handL', 'handR'] as const).entries()) {
+      const g = handShape(kit.gloves ? (kit.bigGloves ? 'keeping' : 'batting') : 'bare').clone();
+      if (!i) { g.scale(-1, 1, 1); flip(g); }
+      g.scale(scale, scale, scale);
+      if (kit.gloves) L.gear.push(rig(g, rigidBone(bone), kit.gloves));
+      else { const uv = g.getAttribute('uv') as THREE.BufferAttribute; for (let k = 0; k < uv.count; k++) uv.setY(k, 0.02 + Math.abs(uv.getY(k) % 1) * (SKIN_STRIP - 0.04)); L.skin.push(rig(g, rigidBone(bone), '#fff')); }
+    }
+    for (const bone of ['footL', 'footR'] as const) {
+      L.gear.push(rig(shoeShape(), rigidBone(bone), '#f4f2ec'), rig(soleShape(), rigidBone(bone), '#8b9298'));
+      // A flash of team colour on each side of the shoe.
+      for (const s of [-1, 1]) L.gear.push(rig(blob(0.003, 0.008, 0.045, 0.7, 0, 8).rotateX(-0.35).translate(s * 0.0455, 0.042, 0.05), rigidBone(bone), trim === shirt ? '#4a5058' : trim));
+    }
+    if (kit.pads) L.gear.push(...both((sd) => pad(`sh${sd}` as BoneName, '#f7f5ec')).flat());
+    if (kit.hat) {
+      if (kit.helmet) { L.shell.push(rig(helmetShape(), rigidBone('head'), kit.hat)); L.steel.push(rig(grilleShape(), rigidBone('head'), '#fff')); }
+      else L.cloth.push(rig(kit.widebrim ? sunhatShape() : capShape(), rigidBone('head'), kit.hat));
+    }
+    return Object.fromEntries(Object.entries(L).filter(([, gs]) => gs.length).map(([k, gs]) => [k, mergeGeometries(gs)!]));
+  });
+}
+/** Turn a mirrored shape the right way out again. */
+function flip(g: THREE.BufferGeometry) {
+  if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i));
+  const ix = g.index!;
+  for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, a); }
+}
+
+const blobMat = () => once('m-blob', () => new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.26, depthWrite: false }));
 
 export class Figure {
   group = new THREE.Group();
@@ -784,102 +450,32 @@ export class Figure {
   private bones: THREE.Bone[];
   private hands: THREE.Object3D[];
   private feet: THREE.Object3D[];
-  private headG = new THREE.Group();
+  private headG: THREE.Object3D;
+  private skeleton: THREE.Skeleton;
   private m4 = new THREE.Matrix4();
 
   constructor(kit: Kit) {
     this.h = kit.height ?? 1;
-    const parts = bodyParts();
-    this.bones = BONES.map(() => new THREE.Bone());
-    for (const b of this.bones) this.group.add(b);
-    const skeleton = new THREE.Skeleton(this.bones, rest().inv.map((m) => m.clone()));
-    const skinned = (geo: THREE.BufferGeometry, m: THREE.Material) => {
-      const mesh = new THREE.SkinnedMesh(geo, m);
-      mesh.bind(skeleton, new THREE.Matrix4());
+    this.bones = [...BONES, ...RIGID].map(() => new THREE.Bone());
+    this.group.add(...this.bones);
+    const [handL, handR, footL, footR, head] = this.bones.slice(BONES.length);
+    this.hands = [handL, handR]; this.feet = [footL, footR]; this.headG = head;
+    this.skeleton = new THREE.Skeleton(this.bones, [...rest().inv.map((m) => m.clone()), ...RIGID.map(() => new THREE.Matrix4())]);
+    for (const [layer, geo] of Object.entries(layersFor(kit)) as [Layer, THREE.BufferGeometry][]) {
+      const mesh = new THREE.SkinnedMesh(geo, layerMaterial(layer, kit.skin));
+      mesh.bind(this.skeleton, new THREE.Matrix4());
       mesh.castShadow = true;
-      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false; // the replay culls whole figures
       this.group.add(mesh);
-      return mesh;
-    };
-    skinned(parts.shirt, cloth(kit.shirt));
-    if (kit.hat && !kit.widebrim) skinned(parts.collar, cloth(kit.hat, 0.8));
-    // Pads cover the shins: the trousers then stop at the knee.
-    skinned(kit.pads ? parts.trousersToKnee : parts.trousers, cloth(kit.trousers));
-    skinned(parts.skin, cloth(kit.skin, 0.6));
-    if (kit.pads) skinned(parts.pads, cloth('#f7f5ec', 0.7));
-    // Hands: a glove (a padded box with fingers) or a bare hand.
-    this.hands = [0, 1].map(() => {
-      const g = new THREE.Group();
-      const m = kit.gloves ? cloth(kit.gloves, 0.7) : cloth(kit.skin, 0.6);
-      const s = kit.bigGloves ? 1.45 : kit.gloves ? 1.15 : 0.9;
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085 * s, 0.1 * s, 0.045 * s), m);
-      palm.position.y = -0.04 * s;
-      const fingers = new THREE.Mesh(new THREE.CapsuleGeometry(0.022 * s, 0.05 * s, 3, 8), m);
-      fingers.rotation.z = Math.PI / 2;
-      fingers.position.set(0, -0.1 * s, 0.006);
-      for (const o of [palm, fingers]) { o.castShadow = true; g.add(o); }
-      this.group.add(g);
-      return g;
-    });
-    // Shoes: an upper and a sole.
-    this.feet = [0, 1].map(() => {
-      const g = new THREE.Group();
-      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.17, 4, 10), cloth('#f4f2ec', 0.6));
-      upper.rotation.x = Math.PI / 2; upper.scale.set(1.05, 1, 0.75); upper.position.set(0, 0.035, 0.04);
-      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.022, 0.28), cloth('#9aa0a6', 0.9));
-      sole.position.set(0, 0.011, 0.04);
-      for (const o of [upper, sole]) { o.castShadow = true; g.add(o); }
-      this.group.add(g);
-      return g;
-    });
-    // Head: skull, ears and nose, then a cap, helmet or wide-brimmed hat.
-    const skinM = cloth(kit.skin, 0.6);
-    const skull = new THREE.Mesh(sphere(0.1), skinM);
-    skull.scale.set(0.92, 1.08, 1);
-    const nose = new THREE.Mesh(sphere(0.022), skinM);
-    nose.position.set(0, -0.015, 0.098);
-    const ears = [-1, 1].map((sg) => { const e = new THREE.Mesh(sphere(0.024), skinM); e.position.set(sg * 0.093, -0.005, 0); e.scale.set(0.5, 1, 0.8); return e; });
-    this.headG.add(skull, nose, ...ears);
-    if (kit.hat) {
-      const hatM = cloth(kit.hat, kit.helmet ? 0.35 : 0.85);
-      if (kit.helmet) {
-        const shell = new THREE.Mesh(new THREE.SphereGeometry(0.128, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hatM);
-        shell.position.y = 0.012;
-        const peak = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.016, 0.09), hatM);
-        peak.position.set(0, 0.045, 0.13);
-        const steel = cloth('#5d6268', 0.4);
-        const grille = new THREE.Group();
-        for (let i = 0; i < 3; i++) {
-          const bar = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.004, 4, 16, Math.PI * 0.62), steel);
-          bar.rotation.set(Math.PI / 2, 0, Math.PI * 0.19);
-          bar.position.set(0, -0.025 - i * 0.03, 0.0);
-          grille.add(bar);
-        }
-        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.012), hatM);
-        guard.position.set(0, -0.06, -0.11);
-        this.headG.add(shell, peak, grille, guard);
-      } else if (kit.widebrim) {
-        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.108, 0.09, 16), hatM);
-        crown.position.y = 0.085;
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.012, 24), hatM);
-        brim.position.y = 0.045;
-        this.headG.add(crown, brim);
-      } else {
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.108, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), hatM);
-        crown.position.y = 0.02;
-        const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 16, 1, false, -Math.PI / 2, Math.PI), hatM);
-        peak.scale.set(1, 1, 1.25);
-        peak.position.set(0, 0.03, 0.08);
-        this.headG.add(crown, peak);
-      }
     }
-    this.headG.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-    this.group.add(this.headG);
     // A soft blob on the grass for when the figure is outside the sun's shadow map.
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.26, depthWrite: false }));
+    this.shadow = new THREE.Mesh(once('g-blob', () => new THREE.CircleGeometry(0.42, 16)), blobMat());
     this.shadow.position.z = 0.02;
     this.group.add(this.shadow);
   }
+  /** Free what isn't shared with other figures. */
+  dispose() { this.skeleton.dispose(); }
 
   private setBone(name: BoneName, a: V3, b: V3, ref: V3, alt: V3) {
     const bone = this.bones[BI[name]];
@@ -926,7 +522,7 @@ export class Figure {
     this.m4.makeBasis(hu.clone().cross(hf).normalize(), hu, hf);
     this.headG.quaternion.setFromRotationMatrix(this.m4);
     this.headG.position.copy(p.head);
-    this.headG.scale.setScalar(h);
+    this.headG.scale.setScalar(h * 1.14);
     this.shadow.position.set(p.pelvis.x, p.pelvis.y, 0.02);
     return { handL: J.side[0].wrist, handR: J.side[1].wrist };
   }
@@ -937,14 +533,9 @@ export class Bat {
   group = new THREE.Group();
   private m4 = new THREE.Matrix4();
   constructor() {
-    const wood = mat('#e3cf9b');
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.56, 0.04), wood);
-    blade.position.y = -0.58;
-    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.035), wood);
-    shoulder.position.y = -0.285;
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.46, 8), mat('#2c2f33'));
-    handle.position.y = -0.03;
-    for (const m of [blade, shoulder, handle]) { m.castShadow = true; this.group.add(m); }
+    const blade = new THREE.Mesh(bladeShape(), once('m-blade', () => new THREE.MeshPhysicalMaterial({ ...batMaps(), clearcoat: 0.25, clearcoatRoughness: 0.4 })));
+    const handle = new THREE.Mesh(handleShape(), once('m-grip', () => new THREE.MeshStandardMaterial(gripMaps())));
+    for (const m of [blade, handle]) { m.castShadow = m.receiveShadow = true; this.group.add(m); }
   }
   /** Hands at `hands`, toe along `dir`; the face turned toward `face` as far as it can be. */
   set(hands: V3, dir: V3, face: V3) {

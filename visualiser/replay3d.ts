@@ -7,9 +7,13 @@ import {
   type CameraName, type ReplayOptions, type ReplayView, type Timeline, CAMERA_LABELS, at, buildTimeline, dashX,
 } from './replaytimeline.ts';
 import {
-  type Pose, type V3, Bat, Figure, UP, V, Wicket, X_END, MID, BOUNDARY, buildWorld, clamp01, leftOf, mixPose, mixV, runPose, skinFor, smooth, standPose,
-  type World, type Kit,
+  type Pose, type V3, Bat, Figure, UP, V, Wicket, X_END, MID, BOUNDARY, clamp01, leftOf, mixPose, mixV, runPose, skinFor, smooth, standPose,
+  type Kit,
 } from './scene3d.ts';
+import { type Kick, type World, Dirt, buildWorld } from './world3d.ts';
+import { Post } from './post3d.ts';
+import { ballShape } from './procgeo.ts';
+import { ballMaps } from './proctex.ts';
 import { Swing, type SwingFrame } from './batswing.ts';
 import { Replay2D } from './replay2d.ts';
 import { ReplaySound } from './replaysound.ts';
@@ -17,7 +21,6 @@ import { ReplaySound } from './replaysound.ts';
 const E = (p: Vec3) => V(p.x, p.y, p.z);
 const WHITES = { shirt: '#f6f3ea', trousers: '#f0ede2' };
 const STRIDE = (2 * Math.PI) / 2.7;
-const SUN_DIR = V(-0.35, -0.55, 0.8).normalize();
 
 type Rig = 'broadcast' | 'side' | 'stumps' | 'aerial' | 'follow' | 'catch' | 'hawkeye' | 'runout' | 'free';
 interface Shot { pos: V3; tgt: V3; fov: number; label: string }
@@ -84,7 +87,13 @@ export class Replay3D implements ReplayView {
   private bw!: { rel: V3; bodyY: number; arm: number; h: number; speed: number; chestRel: V3; home: V3 };
   private bt!: { h: number; swing: Swing; lane: number };
   private nsLane = -1.5;
-  private seam: THREE.Mesh;
+  private dirt = new Dirt();
+  private post: Post;
+  private watch: ResizeObserver;
+  private frustum = new THREE.Frustum();
+  /** How far the picture has been turned down to keep up: 0 is everything, 3 the least. */
+  private easy = 0;
+  private slow = 0;
 
   /** Can this browser draw it? */
   static supported(): boolean {
@@ -96,20 +105,20 @@ export class Replay3D implements ReplayView {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
-    this.world = buildWorld();
+    // The lights are set low so that only lamps and glints reach the bloom; this brings the picture back up.
+    this.renderer.toneMappingExposure = 1.5;
+    this.world = buildWorld(this.renderer);
+    this.post = new Post(this.renderer, this.world.scene, this.cam);
     this.cam.up.copy(UP);
     this.world.scene.add(this.dyn);
     this.wickets = [new Wicket(0), new Wicket(X_END)];
     this.world.scene.add(this.wickets[0].group, this.wickets[1].group);
     // The ball, a blob under it for height, and a fading trail.
-    this.ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 12), new THREE.MeshLambertMaterial({ color: '#b3161f' }));
-    const seam = this.seam = new THREE.Mesh(new THREE.TorusGeometry(0.0365, 0.0035, 6, 20), new THREE.MeshBasicMaterial({ color: '#f3ead2' }));
-    this.ballMesh.add(seam);
+    this.ballMesh = new THREE.Mesh(ballShape(0.036), new THREE.MeshPhysicalMaterial({ ...ballMaps(false), clearcoat: 0.5, clearcoatRoughness: 0.3 }));
     this.ballMesh.castShadow = true;
     this.ballBlob = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.35, depthWrite: false }));
     const tg = new THREE.BufferGeometry();
@@ -117,8 +126,11 @@ export class Replay3D implements ReplayView {
     tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(40 * 4), 4));
     this.trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
     this.trail.frustumCulled = false;
-    this.world.scene.add(this.ballMesh, this.ballBlob, this.trail, this.hawk);
+    this.world.scene.add(this.ballMesh, this.ballBlob, this.trail, this.hawk, this.dirt.group);
     this.wireLook();
+    // Redraw at the new size when the window (or the dialog) changes, even while paused.
+    this.watch = new ResizeObserver(() => { if (!this.playing) this.draw(); });
+    this.watch.observe(canvas);
   }
 
   // ---------------------------------------------------------------- loading a ball
@@ -131,12 +143,15 @@ export class Replay3D implements ReplayView {
     this.world.setGround(opts.rope ?? ROUND_ROPE, opts.crowd);
     this.world.setWeather(opts.cloud ?? 0.3, b.light);
     // Pink with a dark seam in a day-night match.
-    (this.ballMesh.material as THREE.MeshLambertMaterial).color.set(b.light ? '#ff3d8b' : '#b3161f');
-    (this.seam.material as THREE.MeshBasicMaterial).color.set(b.light ? '#17131a' : '#f3ead2');
+    Object.assign(this.ballMesh.material, ballMaps(!!b.light));
+    for (const w of this.wickets) w.lit = !!b.light;
+    this.dirt.kicks = this.kicks(tl);
     this.free.set = false;
     this.lastShot = null;
     const [batCol, fieldCol] = opts.colours ?? ['#1f4e8c', '#1d6b47'];
+    for (const f of [...this.fielders.map((q) => q.fig), this.striker, this.nonStriker, this.umpire]) f?.dispose();
     this.dyn.clear();
+    for (const m of this.hawk.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
     this.hawk.clear();
     this.wickets[0].rest(); this.wickets[1].rest();
 
@@ -177,6 +192,22 @@ export class Replay3D implements ReplayView {
     this.prepareBatter(hBat);
     this.prepareHawkEye();
     this.draw();
+  }
+
+  /** Where dirt flies: the ball pitching, landing in the outfield, and the stumps going. */
+  private kicks(tl: Timeline): Kick[] {
+    const out: Kick[] = [], P = tl.path;
+    for (let i = 1; i < P.length - 1 && out.length < 5; i++) {
+      const a = P[i - 1].p, b = P[i].p, c = P[i + 1].p;
+      const fall = (a.z - b.z) / Math.max(1e-3, P[i].t - P[i - 1].t), rise = (c.z - b.z) / Math.max(1e-3, P[i + 1].t - P[i].t);
+      if (b.z < 0.12 && fall > 0.8 && rise > 0.2 && P[i].t - (out[out.length - 1]?.t ?? -9) > 0.08) {
+        const grass = Math.abs(b.y) > PITCH.halfWidth || b.x < -2.4 || b.x > X_END + 2.4;
+        out.push({ t: P[i].t, at: V(b.x, b.y, 0), dir: V(c.x - a.x, c.y - a.y, 0).normalize(), power: Math.min(1.25, 0.45 + fall * 0.09), grass });
+      }
+    }
+    if (tl.stumps) out.push({ t: tl.impactT, at: V(X_END, 0, 0), dir: V(1, 0, 0), power: 1.1, grass: false });
+    if (tl.throwHit) out.push({ t: tl.throwHit.t, at: V(tl.throwHit.end ? X_END : 0, 0, 0), dir: V(tl.throwHit.end ? 1 : -1, 0, 0), power: 0.8, grass: false });
+    return out.sort((a, b) => a.t - b.t);
   }
 
   /** The striker's stroke: body and bat, from the guard to the finish. */
@@ -226,6 +257,7 @@ export class Replay3D implements ReplayView {
     this.sound.play();
     const frame = (now: number) => {
       const dt = Math.min(0.05, (now - this.last) / 1000);
+      this.keepUp(now - this.last);
       this.last = now;
       const rate = this.rate(), was = this.t;
       this.t += dt * rate;
@@ -239,7 +271,17 @@ export class Replay3D implements ReplayView {
     this.raf = requestAnimationFrame(frame);
   }
   stop() { cancelAnimationFrame(this.raf); this.playing = false; this.sound.stop(); }
-  dispose() { this.stop(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
+  /** If the device can't keep up for a second or so, draw fewer pixels, then less grass, then no bloom. */
+  private keepUp(ms: number) {
+    if (ms > 250) return; // a pause, not a slow frame
+    this.slow = Math.max(0, this.slow + (ms > 26 ? ms - 20 : -12));
+    if (this.slow < 900 || this.easy >= 3) return;
+    this.slow = 0;
+    this.easy++;
+    this.world.setDetail([1, 0.6, 0.35, 0.2][this.easy]);
+    this.post.bloomOn = this.easy < 3;
+  }
+  dispose() { this.stop(); this.watch.disconnect(); this.post.dispose(); this.world.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   seek(t: number) { this.t = t; this.draw(); }
   get end() { return this.tl?.endT ?? 1; }
   get start() { return this.tl?.startT ?? 0; }
@@ -640,11 +682,7 @@ export class Replay3D implements ReplayView {
     const c = this.canvas;
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h || !this.tl || !this.ball) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
-      this.renderer.setPixelRatio(dpr);
-      this.renderer.setSize(w, h, false);
-    }
+    this.post.resize(w, h, Math.min([2, 1.5, 1.15, 1][this.easy], window.devicePixelRatio || 1));
     const tl = this.tl, b = this.ball, t = this.t;
 
     // The ball: in the hand until it's let go.
@@ -686,16 +724,30 @@ export class Replay3D implements ReplayView {
     // Sun and its shadow map: over the pitch, or with the action in the outfield.
     const action = tl.catchAt && t > tl.contactT + 0.3 && Math.hypot(tl.catchAt.x - MID, tl.catchAt.y) > 13 ? V(tl.catchAt.x, tl.catchAt.y, 0)
       : tl.contactT < Infinity && t > tl.contactT + 0.4 && Math.hypot(ballNow.x - MID, ballNow.y) > 16 ? V(ballNow.x, ballNow.y, 0) : V(MID, 0, 0);
-    this.world.sun.target.position.copy(action);
-    this.world.sun.position.copy(action).addScaledVector(SUN_DIR, 90);
-    this.world.sun.target.updateMatrixWorld();
+    // The closer the camera is looking, the tighter the shadow map, so shadows are as sharp as the picture.
+    const view = s.pos.distanceTo(s.tgt) * Math.tan((s.fov * Math.PI) / 360) * Math.max(1, w / h);
+    const wide = name === 'broadcast' || name === 'aerial' || name === 'follow' || name === 'hawkeye';
+    const reachOf = wide ? 13 : Math.min(13, Math.ceil(view + 3.5));
+    const shade = reachOf < 13 ? V(s.tgt.x, s.tgt.y, 0) : action;
+    this.world.aimSun(shade, reachOf);
+    // Blades of grass near what the camera's looking at, when they'd be big enough to see.
+    const near = Math.min(s.pos.distanceTo(s.tgt), 7), ahead = s.tgt.clone().sub(s.pos).setZ(0).normalize();
+    const bladePx = (0.03 * h) / (2 * Math.max(1, s.pos.z, s.pos.distanceTo(s.tgt) - 8) * Math.tan((s.fov * Math.PI) / 360));
+    this.world.setTurf(bladePx < 0.9 ? null : s.pos.distanceTo(s.tgt) > 14 ? V(s.tgt.x, s.tgt.y, 0) : V(s.pos.x, s.pos.y, 0).addScaledVector(ahead, near));
+
+    this.world.setOutside(s.pos.z > 14);
 
     // Blob shadows only where the real ones don't reach; hide anyone right on top of the camera.
     const all: Figure[] = [...this.fielders.map((f) => f.fig), this.striker, this.nonStriker, this.umpire];
+    this.cam.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
+    const inView = new THREE.Sphere();
     for (const fig of all) {
       const p = fig.shadow.position;
-      fig.shadow.visible = Math.hypot(p.x - action.x, p.y - action.y) > 12.5;
+      fig.shadow.visible = Math.hypot(p.x - shade.x, p.y - shade.y) > reachOf - 0.5;
       if (fig !== this.striker || !tracking) fig.group.visible = Math.hypot(p.x - s.pos.x, p.y - s.pos.y) > 1.1 || s.pos.z > 3;
+      // Anyone out of the picture, shadow and all, isn't drawn.
+      if (!this.frustum.intersectsSphere(inView.set(V(p.x, p.y, 0.9), 3.2))) fig.group.visible = false;
     }
     if (tracking) this.striker.group.visible = false;
 
@@ -723,7 +775,8 @@ export class Replay3D implements ReplayView {
     }
     pos.needsUpdate = true; col.needsUpdate = true;
 
-    this.renderer.render(this.world.scene, this.cam);
+    this.dirt.set(t);
+    this.post.render();
 
     if (this.caption) {
       const speed = Math.round(b.delivery.release?.speedKph ?? b.plan.executed.speedKph);
