@@ -83,7 +83,6 @@ let pending: { next: MatchState; shown: number; opts: NextOverOptions; changes: 
 let batOrders = newBat();
 let bowlOrders = newBowl();
 let busy = false;
-let watchTimer = 0;
 let scTab = 0;
 let open = new Set<string>();
 /** Every ball shown so far, for the wagon wheel. */
@@ -99,7 +98,7 @@ const markSession = (s: MatchState): SessionMark => ({ matchOvers: s.matchOvers,
 
 /** After play stops at a break (lunch, tea, stumps), show what happened in the session. */
 function maybeSessionSplash() {
-  if (busy || pending || watchTimer || match.format.inningsPerSide !== 2) return;
+  if (busy || pending || match.format.inningsPerSide !== 2) return;
   if (!atSessionEnd(match) || splashShownAt === match.matchOvers) return;
   splashShownAt = match.matchOvers;
   const from = sessionMark && sessionMark.matchOvers < match.matchOvers ? sessionMark : null;
@@ -497,22 +496,24 @@ function commitPending() {
   if (bowlOrders.next !== 'captain') bowlOrders.next = 'captain';
 }
 
-/** Reveal the next ball: bowl a fresh over if none is in progress. */
+/** Have the next ball ready to show: bowl a fresh over if none is in progress. */
+function readyBall() {
+  applyMidOver();
+  if (pending) return pending;
+  const opts = orders(match);
+  return pending = { next: playNextOver(match, opts), shown: 0, opts, changes: [] };
+}
+/** Reveal the next ball. */
 function nextBall() {
   if (match.result && !pending) return;
-  applyMidOver();
-  if (!pending) {
-    const opts = orders(match);
-    pending = { next: playNextOver(match, opts), shown: 0, opts, changes: [] };
-  }
-  const balls = pending.next.lastOver!.balls;
-  addWagon(match, pending.next, pending.shown + 1, pending.shown);
-  pending.shown++;
-  if (pending.shown >= balls.length) commitPending();
+  const over = readyBall();
+  addWagon(match, over.next, over.shown + 1, over.shown);
+  over.shown++;
+  if (over.shown >= over.next.lastOver!.balls.length) commitPending();
   renderAll(true);
   animateBall();
   const lb = lastBall as BallRecord | null;
-  if (lb?.outcome.wicket && !watchTimer) { busyReplay = replayOf(lb); setBusy(`Wicket! ${lb.outcome.wicket.batter ?? lb.striker} is out.`); }
+  if (lb?.outcome.wicket) { busyReplay = replayOf(lb); setBusy(`Wicket! ${lb.outcome.wicket.batter ?? lb.striker} is out.`); }
 }
 /** The replay entry for a ball just shown. */
 function replayOf(b: BallRecord) {
@@ -521,21 +522,26 @@ function replayOf(b: BallRecord) {
   return r ? { innings: r.innings, label: r.ball.label } : null;
 }
 
-function stopWatch() { if (watchTimer) { clearTimeout(watchTimer); watchTimer = 0; } setBusy(''); }
-function watchOver() {
-  if (watchTimer) return stopWatch();
-  if (match.result && !pending) return;
-  ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('pause')}Stop`;
-  const step = () => {
+function stopWatch() { if (liveShow) liveShow.stop = true; setBusy(''); }
+/** Watch the rest of this over (or a new one) in 3D, ball by ball. The scoreboard gets each ball once it has been seen. A wicket ends it, so the plans can change. */
+async function watchOver() {
+  if (busy || match.awaiting || (match.result && !pending)) return;
+  setBusy('');
+  busy = true;
+  setButtons();
+  const live: LiveShow = { stop: false, runOn: false, over: true };
+  liveShow = live;
+  do {
+    const { next, shown } = readyBall();
+    // Closing the window part-way through a ball still counts that ball.
+    await showLive(highlightAt(match, next.lastOver!.balls, shown));
     nextBall();
-    const lb = lastBall as BallRecord | null;
-    if (lb?.outcome.wicket) { busyReplay = replayOf(lb); watchTimer = 0; ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`; setBusy(`Wicket! ${lb.outcome.wicket?.batter ?? lb.striker} is out. Paused.`); return; }
-    if (pending) watchTimer = window.setTimeout(step, 2200);
-    else { watchTimer = 0; ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`; maybeSessionSplash(); }
-  };
-  step();
-  // A one-ball over can't happen, but guard the label anyway.
-  if (!pending && !watchTimer) ($('bWatch') as HTMLButtonElement).innerHTML = `${icon('eye')}Watch over`;
+  } while (pending && !live.stop && !lastBall?.outcome.wicket);
+  busy = false;
+  liveShow = null;
+  endShow();
+  renderAll();
+  changed();
 }
 
 type SimStop = 'session' | 'stumps' | 'innings' | 'match';
@@ -1350,7 +1356,7 @@ function matchInView(): MatchState {
   const inNow = creaseAfter(pending.next, pending.shown).map((n) => all.find((b) => b.name === n)!);
   return { ...match, stand: { innings: match.inningsNo, ...standAfter(match, v.shownBalls) }, innings: { ...match.innings, runs: v.runs, wickets: v.wkts, atCrease: inNow as typeof match.innings.atCrease, toCome: all.filter((b) => !inNow.includes(b)) } };
 }
-/** After a message or a goal part-way through an over: the rest of it is played again with that in mind. The balls already seen stay as they were. */
+/** After a shout or a goal part-way through an over: the rest of it is played again with that in mind. The balls already seen stay as they were. */
 function replayPending() {
   if (!pending) return;
   pending.next = playNextOver(match, pending.opts, pending.changes);
@@ -1368,7 +1374,7 @@ function shoutNow(id: ShoutId) {
   replayPending();
   const heard = liveShout(match)?.heard ?? {};
   const yes = inNow.filter((n) => heard[n]), no = inNow.filter((n) => !heard[n]);
-  popUp('shout', managed, 'speech', 'Your message', SHOUTS[id].label, `${yes.length ? `${yes.join(' and ')} ${yes.length > 1 ? 'take' : 'takes'} it on board.` : ''}${no.length ? ` ${no.join(' and ')} ${no.length > 1 ? 'aren\u2019t' : 'isn\u2019t'} listening.` : ''}`.trim(), 6000);
+  popUp('shout', managed, 'speech', 'Your shout', SHOUTS[id].label, `${yes.length ? `${yes.join(' and ')} ${yes.length > 1 ? 'take' : 'takes'} it on board.` : ''}${no.length ? ` ${no.join(' and ')} ${no.length > 1 ? 'aren\u2019t' : 'isn\u2019t'} listening.` : ''}`.trim(), 6000);
   renderAll(); changed();
 }
 function chooseGoal(g: StandGoal | undefined) {
@@ -1377,7 +1383,7 @@ function chooseGoal(g: StandGoal | undefined) {
   renderAll(); changed();
 }
 const currentGoal = () => (match.goal?.innings === match.inningsNo ? match.goal : undefined);
-/** How likely a batter is to take a message in, in words. */
+/** How likely a batter is to take a shout in, in words. */
 const listenWord = (c: number) => (c >= 0.65 ? 'is likely to listen' : c >= 0.4 ? 'might listen' : 'is unlikely to listen');
 
 /** Show a small menu by the button that opened it. */
@@ -1395,8 +1401,8 @@ function openShouts(by: HTMLElement) {
   const inNow = matchInView().innings.atCrease, scene = shoutScene(), live = liveShout(match);
   const left = live ? SHOUT_OVERS - (match.matchOvers - live.at) : 0;
   const ids = (Object.keys(SHOUTS) as ShoutId[]).sort((a, b) => Number(shoutFits(b, scene)) - Number(shoutFits(a, scene)));
-  openMenu('shoutMenu', by, `<h3>Message to the batters</h3>
-    <p class="note">${esc(respectWord(match.respect ?? NEW_COACH_RESPECT))}. ${inNow.map((b) => `${esc(b.name)} ${listenWord(shoutChance(match, b))}`).join(', ')}. Too many messages and they stop listening.</p>
+  openMenu('shoutMenu', by, `<h3>Shout to the batters</h3>
+    <p class="note">${esc(respectWord(match.respect ?? NEW_COACH_RESPECT))}. ${inNow.map((b) => `${esc(b.name)} ${listenWord(shoutChance(match, b))}`).join(', ')}. Too many shouts and they stop listening.</p>
     ${live ? `<p class="note"><b>\u201c${esc(SHOUTS[live.id].label)}\u201d is still in their heads.</b> You can send another in ${left} over${left === 1 ? '' : 's'}.</p>` : ''}
     <div class="mlist">${ids.map((id) => `<button data-shout="${id}" ${live ? 'disabled' : ''}><b>${esc(SHOUTS[id].label)}</b><small>${esc(SHOUTS[id].effect)}${shoutFits(id, scene) ? '' : '. Won\u2019t help against this bowler and ball'}</small></button>`).join('')}</div>`);
 }
@@ -1420,7 +1426,7 @@ function tempoInView(name: string, bowler: string): Tempo {
   const natural = base.tempo?.targetRunRate === undefined && (base.tempo?.approach ?? 'natural') === 'natural';
   return natural && role ? { approach: role } : base.tempo ?? { approach: 'natural' };
 }
-/** Each batter's mood, and the message they're carrying. */
+/** Each batter's mood, and the shout they're carrying. */
 function moodHtml(name: string, place: number): string {
   const b = [...match.innings.atCrease, ...match.innings.toCome].find((x) => x.name === name);
   if (!b) return '';
@@ -1855,7 +1861,7 @@ function renderHighlightControls() {
 
 /** A run of the highlights: one clip at a time while simulating, or a package to watch back. */
 interface Show { items: Highlight[]; i: number; timer: number; revealed: boolean; done?: (r: 'next' | 'stop' | 'runOn') => void }
-interface LiveShow { stop: boolean; runOn: boolean }
+interface LiveShow { stop: boolean; runOn: boolean; /** Every ball of an over, rather than the highlights of a simulation. */ over?: boolean }
 let show: Show | null = null;
 /** Set while a simulation is running with highlights mode on. */
 let liveShow: LiveShow | null = null;
@@ -1879,13 +1885,15 @@ function startClip() {
   $('rpFlash').hidden = true;
   $('rpPrev').hidden = isLive;
   ($('rpPrev') as HTMLButtonElement).disabled = show!.i === 0;
-  $('rpNext').innerHTML = isLive ? `${icon('step')}Skip clip` : `${icon('step')}Next`;
+  $('rpNext').innerHTML = isLive ? `${icon('step')}${liveShow?.over ? 'Next ball' : 'Skip clip'}` : `${icon('step')}Next`;
   ($('rpNext') as HTMLButtonElement).disabled = !isLive && show!.i === show!.items.length - 1;
   $('rpRunOn').hidden = !isLive;
+  $('rpRunOn').innerHTML = `${icon('fast')}${liveShow?.over ? 'Finish the over' : 'Simulate the rest'}`;
+  $('rpRunOn').title = liveShow?.over ? 'Play the rest of the over without watching it' : 'Stop showing clips and simulate the rest';
   $('rpPos').textContent = isLive ? '' : `${show!.i + 1} of ${show!.items.length}`;
   scoreStrip(h, false);
-  // Skip most of the run-up: straight to the ball.
-  openReplayBall(h.ball, h.innings, -1.2);
+  // Highlights skip most of the run-up; a watched over shows it all.
+  openReplayBall(h.ball, h.innings, liveShow?.over ? undefined : -1.2);
   $('rpTitle').textContent = `${h.ball.label}: ${h.ball.bowler} to ${h.ball.striker}`; // no spoilers until it happens
 }
 function scoreStrip(h: Highlight, after: boolean) {
@@ -1998,7 +2006,7 @@ const TEMPLATE = `
         <button id="bBall">${icon('ball')}Next ball</button>
         <button id="bWatch">${icon('eye')}Watch over</button>
         <button id="bOver" class="go">${icon('step')}Next over</button>
-        <button id="bShout" aria-haspopup="true" title="Send a message out to the batters">${icon('speech')}Message</button>
+        <button id="bShout" aria-haspopup="true" title="Send a shout out to the batters">${icon('speech')}Shout</button>
         <button id="bDeclare" class="warn">${icon('flag')}Declare</button>
       </div>
       <div class="busy" id="busy"></div>
@@ -2050,7 +2058,7 @@ const TEMPLATE = `
   <div class="rpstage" id="rpStage"><canvas id="rpCanvas"></canvas><div class="rpscore" id="rpScore"></div><div class="rpflash" id="rpFlash" role="status" hidden></div><div class="rpcap" id="rpCap"><span id="rpWhat"></span><b id="rpCamName"></b></div><div class="rptv" id="rpTv"></div></div>
   <div class="bar rpreel" id="rpReel" hidden>
     <button id="rpPrev">${icon('back')}Previous</button><button id="rpNext" class="go">Next</button>
-    <button id="rpRunOn" title="Stop showing clips and simulate the rest">${icon('fast')}Simulate the rest</button>
+    <button id="rpRunOn"></button>
     <span class="note" id="rpPos"></span>
   </div>
   <div class="rpscrub"><input id="rpScrub" type="range" step="0.01" aria-label="Replay position"><span id="rpTime"></span></div>

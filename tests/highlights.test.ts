@@ -43,4 +43,12 @@ describe('highlights reel', () => {
     assert.equal(pickReel(reel, 'match', 0).length, reel.length);
     console.log('reel', reel.length, 'json KB', Math.round(JSON.stringify(reel).length / 1024));
   });
+  it('names the ordinary balls too, for watching a whole over', () => {
+    const tag = (o: object) => highlightTag({ outcome: { runs: 0, extras: 0, boundary: 0, wicket: null, ...o } } as unknown as Highlight['ball']);
+    assert.equal(tag({}), 'Dot ball');
+    assert.equal(tag({ runs: 1 }), '1 run');
+    assert.equal(tag({ wide: true, extras: 1 }), 'Wide');
+    assert.equal(tag({ noBall: true, extras: 1 }), 'No ball');
+    assert.equal(tag({ byes: 2, byeKind: 'leg bye', extras: 2 }), '2 leg byes');
+  });
 });
