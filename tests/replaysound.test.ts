@@ -41,11 +41,34 @@ describe('replay sound', () => {
     assert.ok(crowdLevel(x.b, x.tl, x.tl.eventT) > crowdLevel(x.b, x.tl, 0) + 0.5);
   });
   it('makes clean samples', () => {
-    for (const n of ['bat', 'nick', 'stumps', 'appeal', 'roar', 'murmur'] as SoundName[]) {
-      const { data } = renderSound(n);
-      let peak = 0;
-      for (const v of data) { assert.ok(Number.isFinite(v)); peak = Math.max(peak, Math.abs(v)); }
-      assert.ok(peak > 0.2 && peak <= 1, `${n} ${peak}`);
+    for (const n of ['bat', 'block', 'edge', 'nick', 'stumps', 'appeal', 'ooh', 'clap', 'cheer', 'roar', 'murmur'] as SoundName[]) {
+      const { data, right } = renderSound(n);
+      for (const side of right ? [data, right] : [data]) {
+        let peak = 0;
+        for (const v of side) { assert.ok(Number.isFinite(v)); peak = Math.max(peak, Math.abs(v)); }
+        assert.ok(peak > 0.2 && peak <= 1, `${n} ${peak}`);
+      }
+    }
+  });
+  it('knocks off the bat rather than ringing', () => {
+    const { data, rate } = renderSound('bat');
+    const energy = (a: number, z: number) => data.subarray(a * rate, z * rate).reduce((s, v) => s + v * v, 0);
+    assert.ok(energy(0, 0.025) > 0.93 * energy(0, 0.4));
+  });
+  it('keeps the crowd clear: in stereo, with some top and no rumble', () => {
+    // The share of a sound's energy above a frequency (one-pole high pass).
+    const above = (d: Float32Array, rate: number, hz: number) => {
+      const c = 1 - Math.exp(-2 * Math.PI * hz / rate);
+      let low = 0, hi = 0, all = 0;
+      for (const v of d) { low += c * (v - low); hi += (v - low) ** 2; all += v * v; }
+      return hi / all;
+    };
+    for (const n of ['murmur', 'cheer', 'roar'] as SoundName[]) {
+      const { data, right, rate } = renderSound(n);
+      assert.ok(right && right.length === data.length && right.some((v, i) => v !== data[i]), n);
+      // The murmur is talk, so it has less up there than shouting and clapping.
+      assert.ok(above(data, rate, 2000) > (n === 'murmur' ? 0.06 : 0.12), `${n} top ${above(data, rate, 2000)}`);
+      assert.ok(above(data, rate, 200) > 0.75, `${n} rumble ${above(data, rate, 200)}`);
     }
   });
 });

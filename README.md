@@ -459,6 +459,7 @@ The players in the 3D replays (`visualiser/scene3d.ts`, `Figure`) are skinned me
 Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback view and the rest of the game are silent. Every sound is synthesised in the browser when first needed, so there are no audio files and the game stays one HTML file.
 
 - `soundCues` turns a ball's timeline into cues: the pitch, the bat (middle, defensive block, thick edge or thin nick, louder with exit speed), pads and body, gloves, stumps, the fielders' appeal, and the crowd's "ooh", applause, cheer (four) and roar (wicket or six). `crowdLevel` moves the murmur underneath: a hush as the bowler arrives, a lift as the ball nears the rope or a catcher.
+- Bat sounds (`willow`) are a short thump, a spread of quickly damped blade modes and a crack on top, so they knock rather than ring. Crowd sounds are in stereo: individual voices placed round the ground, consonants in the murmur so it reads as talk, claps, and an airy rush for cheers and roars, with the low rumble filtered out so it stays clear.
 - Cues fire as the replay's clock passes them, so they stay in step at any speed. Pausing, scrubbing and closing cut the sound; scrubbing itself is silent.
 - The Sound button and volume slider sit beside Speed, and the choice is remembered (`cricket-manager.sound`).
 
@@ -491,7 +492,7 @@ Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback 
 
 ### Pitch map, mid-over orders, ball condition, all-rounder training
 
-- **Pitch map:** the pitch report's detail draws the strip from above (`visualiser/pitchmap.ts`): rough at each end shaded by depth and labelled by whose off stump it's outside, the scuffed length hatched, cracks to scale. Data from `pitchReport(s).map`.
+- **Pitch map:** the pitch report's detail draws the strip from above (`visualiser/pitchmap.ts`): rough at each end shaded by depth, the scuffed length hatched, cracks to scale. Data from `pitchReport(s).map`.
 - **Changing orders mid-over:** ball by ball, the next-over card stays up and any change to plan, field or batting orders applies from the next ball. `playNextOver(s, opts, changes)` replays the over with `changes` (`{ fromBall, opts }`) switched in at that delivery; each ball has its own seed, so the balls already bowled are unchanged.
 - **Ball condition:** `ballReport(s)` gives wear, hardness, a state (New, Swinging, Reversing, Soft, Old) and the swing the quicks actually got over the last five overs (logged per over in `innings.swingSeen`). "Reversing" needs a quarter of the quicks' balls reversing by 8 cm or more. When the new ball is due it advises keeping a reversing ball (or the old ball on a turning pitch) or taking the new one; AI captains follow that advice.
 - **All-rounder training:** "Pace-bowling all-rounder" and "Spin-bowling all-rounder" presets train batting plus that style's bowling; "General" picks the right one for an all-rounder.
