@@ -16,6 +16,7 @@ export * from './bowling/stamina.ts';
 export * from './physics/flight.ts';
 export * from './batting/shots.ts';
 export * from './batting/styles.ts';
+export * from './batting/footwork.ts';
 export * from './bowling/strategies.ts';
 export * from './match/rope.ts';
 export * from './match/fielding.ts';

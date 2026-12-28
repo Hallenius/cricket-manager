@@ -1,6 +1,7 @@
 import { BALL, PITCH } from '../physics/constants.ts';
 import { lengthZone } from '../physics/delivery.ts';
 import type { BallRecord } from './over.ts';
+import { SHOTS } from '../batting/shots.ts';
 import { describeUmpiring } from './umpires.ts';
 
 const HW = PITCH.stumpsHalfWidth;
@@ -74,10 +75,21 @@ function shotWords(r: BallRecord): string {
     r.shot.ownPlan ? 'ignores the plan' : '',
     r.shot.misread ? `misreads the ${r.deliveryName.toLowerCase()}` : '',
     r.shot.rash ? 'the pressure tells' : '',
+    feetWords(r),
     r.shot.lostFocus ? 'loses focus against the part-timer and goes after the bowling' : '',
   ].filter(Boolean).join(', ');
   const w = shotCore(r);
   return pre ? `${pre}: ${w}` : w;
+}
+
+/** The feet only get a mention when they mattered: a miss, an edge, a wicket. */
+function feetWords(r: BallRecord): string {
+  const f = r.shot.feet;
+  const trouble = r.shot.contact === 'missed' || r.shot.contact.endsWith('edge') || !!r.outcome.wicket;
+  if (!f || !trouble || r.shot.contact === 'left alone') return '';
+  if (f.stuck) return SHOTS[r.shot.shot!].frontFoot ? 'no real stride' : 'stuck on the crease';
+  if (f.early) return 'sets off down the pitch too early';
+  return '';
 }
 
 function shotCore(r: BallRecord): string {

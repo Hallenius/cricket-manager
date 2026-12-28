@@ -1,3 +1,4 @@
+import { type Feet, stuckChance, triggerOf } from './footwork.ts';
 import { creaseError, grounded, guardError } from './styles.ts';
 import { BALL, BATTER_POPPING_X, BATTER_STUMPS_X, PITCH } from '../physics/constants.ts';
 import { type ShotSkills, skillValue } from './skills.ts';
@@ -675,6 +676,8 @@ export interface ShotResult {
   charged?: number;
   /** Went off the manager's plan this ball (low Teamwork). */
   ownPlan?: boolean;
+  /** How the feet moved. */
+  feet?: Feet;
   /** How far in front of the popping crease the batter was (m). */
   outOfCreaseM: number;
   /** What the batter saw at the commit point (after their judgement error). */
@@ -892,6 +895,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const P = { ...DEFAULT_BATTING, ...opts.params };
   const rng = createRng(deriveSeed(seed, 'drive'));
   const judge = createRng(deriveSeed(seed, 'judgement'));
+  const step = createRng(deriveSeed(seed, 'feet'));
   const off = batter.hand === 'right' ? 1 : -1;
   const samples = delivery.samples;
   const rope: Rope = opts.rope ?? (opts.boundaryM ? { straight: opts.boundaryM, square: opts.boundaryM } : ROUND_ROPE);
@@ -938,14 +942,22 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   // Someone who prefers it there has made it work (and has its weak spot); told to stand somewhere else, they lose both.
   const crease = stance === 'deep' && batter.traits?.includes('deepCrease') ? 'deep' : stance === 'forward' && batter.traits?.includes('forwardCrease') ? 'forward' : null;
   const chargeP = spin && !opts.shot && !opts.perfect ? clamp(level * (0.02 + 0.1 * own * own + 0.06 * mu(m.flair)) * (batter.traits?.includes('usesFeet') ? 2.8 : 1) * (batter.traits?.includes('spinBackFoot') ? 0.35 : 1) + (batter.traits?.includes('usesFeet') ? 0.03 : 0), 0, 0.35) : 0;
-  const charge = judge.next() < chargeP ? lerp(0.9, 1.8, fw) : 0;
+  let charge = judge.next() < chargeP ? lerp(0.9, 1.8, fw) : 0;
+  const feet: Feet = { trigger: triggerOf(batter, spin), guardM: standX, acrossM: 0.12 * inFront };
+  // Good movers leave late, once it is out of the hand; the rest are off early and guessing.
+  if (charge && step.next() < lerp(0.55, 0.06, fw)) feet.early = true;
   // Anticipation: picking up the flight early buys time to commit later.
   // Slower bowling gives time to watch it off the pitch before the stroke is locked in.
-  const commit = P.commitTime * lerp(1.12, 0.88, mu(m.anticipation)) * lerp(0.7, 1, clamp((delivery.release.speedKph - 80) / 55, 0, 1)) + (standX + charge) / Math.max(15, delivery.release.speedKph / 3.6);
+  const commit = P.commitTime * lerp(1.12, 0.88, mu(m.anticipation)) * lerp(0.7, 1, clamp((delivery.release.speedKph - 80) / 55, 0, 1)) + (feet.early ? 0.1 : 0) + (standX + charge) / Math.max(15, delivery.release.speedKph / 3.6);
 
   const seen = perceive(delivery, batter, cond, P, opts.perfect ? null : judge, commit, { judgementFactor, expectTurnRps: opts.expectTurnRps });
   const { perceived, predicted, pBounce } = seen;
   const creaseErr = crease && !opts.perfect ? creaseError(crease, seen.exact.lengthM, delivery.release.speedKph) : 1;
+  // Left late and it's dropped short: they can still stop and get back.
+  if (charge && !feet.early && perceived.lengthM > 5.5 && step.next() < lerp(0.35, 0.9, fw)) {
+    charge = 0;
+    feet.checked = true;
+  }
   // New batters are more watchful; set ones play their shots.
   const playLevel = batter.confidence === undefined ? level : level * lerp(0.75, 1.1, batter.confidence);
   let shot = opts.shot ?? chooseShot(perceived, batter, intent, judge, playLevel);
@@ -968,6 +980,10 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
     if (judge.next() < pGo) shot = 'bigHit';
   }
   const tpl = SHOTS[shot];
+  // Do the feet go? (Told exactly what to play, they always do.)
+  const slow = clamp(delivery.release.speedKph / 135, 0.62, 1);
+  if (tpl.family !== 'none' && !charge && !opts.shot && !opts.perfect && seen.exact.lengthM >= 2
+    && step.next() < stuckChance(batter, feet.trigger, seen.exact.lengthM / slow, delivery.release.speedKph, tpl.frontFoot, spin ? 0 : opts.weightBack)) feet.stuck = true;
   // Pulling or hooking in the air: an attacking batter takes on the man in the deep rather than rolling the wrists.
   const pullUp = (shot === 'pull' || shot === 'hook') && !opts.shot && !opts.perfect
     && judge.next() < (0.06 + 0.5 * clamp(level - 0.4, 0, 1) + 0.1 * clamp((batter.power - 10) / 8, 0, 1)) * (keepsDown ? 0.3 : 1)
@@ -975,7 +991,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
 
   const empty = (contact: ContactType, contactPoint: Vec3 | null = null): ShotResult => ({
     shot, label: charge ? `Down the pitch: ${tpl.label.toLowerCase()}` : tpl.label, family: tpl.family, contact, intent, rash, lostFocus: lostFocus || undefined, misread: opts.expectTurnRps !== undefined,
-    charged: charge || undefined, ownPlan: ownPlan || undefined, outOfCreaseM: Math.max(0, standX + charge),
+    feet, charged: charge || undefined, ownPlan: ownPlan || undefined, outOfCreaseM: Math.max(0, standX + charge),
     predicted: { lengthFromStumps: perceived.lengthM, lineOutsideOff: perceived.lineOffCrease, contactHeight: perceived.zCrease },
     perceived,
     contactPoint, contactTime: 0,
@@ -998,11 +1014,11 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   let xc: number;
   if (tpl.frontFoot) {
     const inFront = pBounce ? front - pBounce.x : 0;
-    xc = front - clamp(inFront - 0.5, 0.3, reach);
+    xc = front - clamp(inFront - 0.5, 0.3, feet.stuck ? 0.4 * reach : reach);
   } else {
     // Playing spin off the back foot: right back, to watch it off the pitch.
     const deep = spin ? lerp(0, 0.3, fw) + (batter.traits?.includes('spinBackFoot') ? 0.15 : 0) : 0;
-    xc = Math.min(BATTER_STUMPS_X - 0.35, front + tpl.depthM + deep);
+    xc = Math.min(BATTER_STUMPS_X - 0.35, front + (feet.stuck ? 0.4 : 1) * (tpl.depthM + deep));
   }
   // Blocks are adjusted later than drives: re-read the ball from that moment.
   const placing = tpl.lateness < 1 ? perceive(delivery, batter, cond, P, null, P.commitTime * tpl.lateness, { expectTurnRps: opts.expectTurnRps }).predicted : predicted;
@@ -1047,7 +1063,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const shotSk = skillValue(batter.shots, shot);
   // Pinned back by the short stuff: slow to get forward to the full one (good Footwork recovers sooner).
   const pinned = !spin && seen.exact.lengthM < 4 ? (opts.weightBack ?? 0) * (seen.exact.lengthM < 2 ? 1 : 0.5) * lerp(1, 0.5, fw) : 0;
-  const tSd = (timingSdMs(batter) + 0.15 * lineFit) * tpl.timingMult * Math.sqrt(shotSk === undefined ? 1 : lerp(1.3, 0.78, u(shotSk))) * (1 + 0.7 * pinned) * Math.sqrt(creaseErr);
+  const tSd = (timingSdMs(batter) + 0.15 * lineFit) * tpl.timingMult * Math.sqrt(shotSk === undefined ? 1 : lerp(1.3, 0.78, u(shotSk))) * (1 + 0.7 * pinned) * Math.sqrt(creaseErr) * (feet.stuck ? 1.15 : 1);
   // Against pace, poor footwork means playing around the front pad to straight balls.
   const straightBall = Math.abs(seen.exact.lineOffCrease + HW) < HW + 0.1;
   const padFactor = !spin && straightBall && tpl.frontFoot ? lerp(1.3, 0.85, fw) : 1;
@@ -1064,7 +1080,9 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const halfHearted = tpl.family === 'defence' && batter.traits?.includes('slogger') ? 1.4 : 1;
   // A slow starter defends tightly early on, but can't yet attack.
   const guard = guardError(opts.guard ?? 0, tpl.family === 'defence', level);
-  const errMult = guard * creaseErr * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
+  // Reaching for it with the feet stuck, or on the charge and not to the pitch of it.
+  const feetErr = feet.stuck ? 1.7 : feet.early ? 1.6 : 0.95;
+  const errMult = guard * creaseErr * feetErr * (1 + (tpl.errMult - 1) * lerp(1.4, 0.6, tech)) * shotSkill * (1 + P.newBallDifficulty * fresh) * (1 + DIM_LIGHT.contact * dim) * halfHearted;
   const cSd = contactSdCm(batter) * errMult * padFactor * straightRisk * (1 + 0.5 * pinned);
   const noise = opts.perfect ? 0 : 1;
   // Unseen movement left after late adjustment. Small late movement is handled
@@ -1094,7 +1112,8 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const workIt = (shot === 'push' || shot === 'backPush') ? lerp(1.7, 1, clamp((delivery.release.speedKph - 80) / 55, 0, 1)) : 1;
   // Rolling the wrists and playing it late keeps the ball down, for a little less power.
   const rolled = keepsDown && tpl.family !== 'defence' && !['bigHit', 'loftedDrive', 'slog', 'ramp'].includes(shot) ? 3 : 0;
-  const batSpeed = (rolled ? 0.94 : 1) * (tpl.pushMs ?? maxBatSpeed(batter) * tpl.effort * workIt * (pullUp ? 1.15 : 1)) * (Math.abs(timingMs) > 25 ? 0.7 : 1);
+  // No weight going into it: all arms.
+  const batSpeed = (rolled ? 0.94 : 1) * (feet.stuck && !tpl.pushMs ? 0.92 : 1) * (tpl.pushMs ?? maxBatSpeed(batter) * tpl.effort * workIt * (pullUp ? 1.15 : 1)) * (Math.abs(timingMs) > 25 ? 0.7 : 1);
   const PP = tpl.soft > 0 ? { ...P, batMass: P.batMass * (1 - 0.6 * tpl.soft), batCor: P.batCor * (1 - 0.45 * tpl.soft) } : P;
   // Blocks: the face goes square to the ball's path, angled down (or, for a fend, a little up).
   const back = shotAngles(scale(pred.v, -1), off);
@@ -1158,7 +1177,7 @@ export function playShot(delivery: DeliveryResult, batter: MockBatter, cond: Mat
   const azimuthDeg = Math.atan2(off * vOut.y, -vOut.x) / DEG;
   return {
     shot, label: charge ? `Down the pitch: ${tpl.label.toLowerCase()}` : tpl.label, family: tpl.family, contact, intent, rash, lostFocus: lostFocus || undefined, misread: opts.expectTurnRps !== undefined,
-    charged: charge || undefined, ownPlan: ownPlan || undefined, outOfCreaseM: Math.max(0, standX + charge),
+    feet, charged: charge || undefined, ownPlan: ownPlan || undefined, outOfCreaseM: Math.max(0, standX + charge),
     predicted: { lengthFromStumps: perceived.lengthM, lineOutsideOff: perceived.lineOffCrease, contactHeight: pred.p.z },
     perceived,
     contactPoint: actual.p, contactTime: tActual, errors, batSpeed,
