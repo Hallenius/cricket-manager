@@ -20,8 +20,8 @@ export interface StatsUi { view: StatsView; team: 'all' | number; player: string
 
 /* ------------------------------------------------------------ tooltip */
 let tipEl: HTMLDivElement | null = null;
-/** Hover tips for any element with data-tip, inside the given root. */
-export function wireTips(root: HTMLElement) {
+/** The shared tip box: show an element's data-tip near a point. */
+function tipBox() {
   if (!tipEl) {
     tipEl = document.createElement('div');
     tipEl.className = 'tip';
@@ -38,6 +38,26 @@ export function wireTips(root: HTMLElement) {
     tip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, x + 14))}px`;
     tip.style.top = `${y - h - 12 < 8 ? y + 16 : y - h - 12}px`;
   };
+  return { tip, show };
+}
+/** Hover tips inside a root that keeps redrawing its contents: wire it once. On a touch screen, tap to show and tap away to hide. */
+export function liveTips(root: HTMLElement) {
+  const { tip, show } = tipBox();
+  const hide = () => { tip.style.display = 'none'; };
+  const at = (e: PointerEvent) => {
+    const el = (e.target as Element).closest?.('[data-tip]');
+    if (el && root.contains(el)) show(el, e.clientX, e.clientY); else hide();
+  };
+  root.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') at(e); });
+  root.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') at(e); });
+  root.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hide(); });
+  root.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') at(e); });
+  if (!awayWired) { awayWired = true; document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') hide(); }); }
+}
+let awayWired = false;
+/** Hover tips for any element with data-tip, inside the given root. */
+export function wireTips(root: HTMLElement) {
+  const { tip, show } = tipBox();
   root.querySelectorAll('[data-tip]').forEach((el) => {
     el.addEventListener('pointermove', (e) => { const p = e as PointerEvent; show(el, p.clientX, p.clientY); });
     el.addEventListener('pointerleave', () => { tip.style.display = 'none'; });

@@ -6,7 +6,7 @@
 <title>Cricket Manager</title>
 <meta name="claude:search" content="Cricket Manager: a Football Manager style cricket game. Manage Australia in Test cricket against seven other nations, or run an Australian state through a Sheffield Shield style season of four-day matches and a five-day final, with generated 21-man squads, team selection, the toss, pitch reports and forecasts from each ground's climate, a points table with bonus points, ball-by-ball match simulation with commentary, scorecards, manager orders, declarations and the follow-on, and 3D wicket replays with stump and bail physics. Also a quick five-a-side match.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Cinzel:wght@700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0f2a1c;--panel:#224833;--raise:#2e543f;--line:#457358;--ink:#f3f1e8;--mute:#c3d0c6;--straw:#d9c38a;--ball:#d4202c;--accent:#ffd34d;--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#9887ef;--c7:#eb6263}
 :root[data-theme=light]{color-scheme:light;--bg:#efebdd;--panel:#ffffff;--raise:#f8f6ee;--line:#cdc6ae;--ink:#14261b;--mute:#55665a;--straw:#c9ad68;--ball:#c01822;--accent:#a3540a;--c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#6a4ce2;--c7:#ec4647}
@@ -66,14 +66,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--ball)}
 
 main.mc{grid-template-columns:minmax(0,1fr) 340px}
 @media(max-width:980px){main.mc{grid-template-columns:minmax(0,1fr)}}
-.board{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px 18px;align-items:start}
-@media(max-width:640px){.board{grid-template-columns:minmax(0,1fr)}}
-.board .tot{font:700 clamp(34px,5vw,46px)/1 "Barlow Condensed",sans-serif}
-.board .tot small{font-size:.5em;color:var(--mute);font-weight:600}
-.board .sub{color:var(--mute);font-size:14px}
 .crease{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:15px;font-variant-numeric:tabular-nums}
-.crease .on::before{content:"\25B8 ";color:var(--accent)}
-.result{font:700 22px "Barlow Condensed",sans-serif;color:var(--accent);margin-top:6px}
 .comm{list-style:none;margin:0;padding:0;display:grid;gap:0;max-height:460px;overflow:auto;font-size:15px}
 .comm li{display:grid;grid-template-columns:3.2em 2.2em minmax(0,1fr);gap:8px;padding:6px 2px;border-bottom:1px solid var(--line)}
 .comm li .lb{color:var(--mute);font-variant-numeric:tabular-nums}
@@ -193,7 +186,7 @@ button.warn{border-color:var(--accent);color:var(--accent)}
 button[aria-pressed=true]{background:var(--ball);border-color:var(--ball);color:#fff}
 .waiting{margin-top:12vh;max-width:640px;text-align:center;padding:28px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--accent);padding:10px 16px;border-radius:8px;margin:0}
-.prior{color:var(--mute);font-size:14px;margin-bottom:2px}
+.prior{color:var(--mute);font-size:14px;margin-bottom:8px}
 .comm .rp{min-height:32px;font-size:13px;padding:0 10px;margin-left:6px}
 .busy .rp{min-height:36px;font-size:14px;margin-left:8px}
 dialog#replay{width:min(1100px,96vw);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
@@ -289,12 +282,7 @@ button.pl:focus-visible{outline:3px solid var(--accent)}
 .badge{background:linear-gradient(180deg,color-mix(in srgb,var(--team,#38684c) 88%,#fff),var(--team,#38684c));box-shadow:inset 0 -1px 0 rgba(0,0,0,.2)}
 .badge.lg{min-width:64px;height:40px;font-size:20px;border-radius:8px}
 .scorecard-main{border-left:6px solid var(--team,var(--line));background:linear-gradient(100deg,color-mix(in srgb,var(--team,transparent) 14%,var(--panel)) 0,var(--panel) 55%)}
-.board .tot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
-.board .tot .badge{font-size:18px;height:32px;min-width:54px}
-.board .tot .figs{font-variant-numeric:tabular-nums}
 .crease{gap:6px 10px;align-items:center}
-.crease .figs-sm{font:700 22px/1 "Barlow Condensed",sans-serif;text-align:right}.crease .figs-sm small{font-size:15px;color:var(--mute)}
-.conf{color:var(--mute);font-size:13px;white-space:nowrap}
 .energy.low i{background:var(--ball)}
 #clock .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:4px}
 #clock .meta>div{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:color-mix(in srgb,var(--bg) 30%,var(--panel))}
@@ -663,6 +651,58 @@ dialog.pinfo.dec{width:min(520px,94vw)}.dec .bar{justify-content:flex-end;margin
 .rectiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px;margin-bottom:12px}.rectile{display:flex;flex-direction:column;gap:2px}.rectile small{color:var(--mute);font-size:13px;line-height:1.35}
 .reclabel{color:var(--mute);font-size:14px;font-weight:600}.recfig{font:800 42px/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
 .seg.recviews{flex-wrap:wrap}.recladder td{vertical-align:baseline}.recladder .recbig{font:700 22px/1.1 "Barlow Condensed",sans-serif}.recladder td:nth-child(3){min-width:170px}.recladder td:nth-child(4){min-width:150px}.recroll td{white-space:nowrap}
+/* ---- Match scoreboard: a broadcast-style score bar, then a row of tinted boxes ---- */
+/* The bar is dark in both themes, like a TV caption, so it carries its own colours. */
+.bug{--ink:#f7f2e4;--mute:#b7c3cd;--line:#3b4a59;--panel:#121c27;--raise:#22303e;--accent:#f0c75e;color:var(--ink);background:var(--panel);display:grid;grid-template-columns:auto minmax(0,1fr) minmax(190px,auto);border-radius:10px;overflow:hidden;border:2px solid #c9a24a;box-shadow:0 0 0 1px #0b121a,0 6px 18px rgba(0,0,0,.28)}
+.bugteam{display:flex;min-width:0;background:linear-gradient(180deg,color-mix(in srgb,var(--team,#38684c) 34%,#121c27),#121c27)}
+.crest{display:grid;place-items:center;padding:0 14px;min-width:74px;background:linear-gradient(180deg,color-mix(in srgb,var(--team,#38684c) 86%,#fff),var(--team,#38684c) 45%,color-mix(in srgb,var(--team,#38684c) 78%,#000));font:700 25px/1 Cinzel,Georgia,serif;letter-spacing:.03em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.55);border-right:2px solid #c9a24a}
+.bugtot{display:grid;align-content:center;gap:7px;padding:12px 18px 12px 16px}
+.teamname{font:700 19px/1.1 Cinzel,Georgia,serif;letter-spacing:.07em;text-transform:uppercase;overflow-wrap:anywhere}
+.scoreline{display:flex;align-items:center;gap:12px}
+.scoreline .tot{font:800 42px/1 Cinzel,Georgia,serif;font-variant-numeric:lining-nums;letter-spacing:.01em;white-space:nowrap;padding:8px 14px 5px;color:#fff6da;background:#0a1118;border:1px solid #c9a24a;border-radius:6px;box-shadow:inset 0 2px 8px rgba(0,0,0,.6)}
+.scoreline .ov{font:700 24px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}.scoreline .ov small{display:block;margin-top:3px;font:600 11px/1 Barlow,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+.bugbat{display:grid;align-content:stretch;border-left:1px solid var(--line)}
+.bugbatter{display:grid;align-content:center;gap:5px;padding:8px 16px;border-left:4px solid transparent}
+.bugbatter+.bugbatter{border-top:1px solid var(--line)}
+.bugbatter.on{border-left-color:var(--accent);background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent),transparent 75%)}
+.bugline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.bugline:first-child{flex-wrap:nowrap;justify-content:space-between}
+.bugname{font-size:17px;font-weight:600;line-height:1.25}.strike{font-style:normal;margin-right:6px}.strike::before{content:"\25B6";font-size:12px;vertical-align:1px;color:var(--accent)}
+.bugfigs{font:700 26px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}.bugfigs small{font-size:18px;font-weight:600;color:var(--mute)}
+.bugbat:has(.bugresult){grid-column:span 2}.bugresult{align-self:center;padding:14px 20px;font:700 21px/1.35 Cinzel,Georgia,serif;color:var(--accent)}
+.bugbowl{display:grid;align-content:center;gap:5px;padding:9px 16px 10px;border-left:1px solid var(--line);border-right:6px solid var(--team2,var(--line));background:linear-gradient(270deg,color-mix(in srgb,var(--team2,#38684c) 30%,#121c27),#121c27 80%)}.bugbowl[hidden]{display:none}
+.bugcap{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}.bugcap .badge{height:20px;min-width:38px;font-size:12px}
+.figrow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.figrow .num{display:block;text-align:center;padding:3px 4px 4px;border-radius:5px;background:var(--raise);font:700 20px/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}.figrow small{display:block;font:600 11px/1.2 Barlow,sans-serif;color:var(--mute)}
+.bugover{display:flex;flex-wrap:wrap;gap:4px}.bugover span{min-width:22px;height:22px;padding:0 3px;border-radius:11px;display:grid;place-items:center;border:1px solid #6b7b8a;font:700 13px/1 "Barlow Condensed",sans-serif}
+.bugover .w{background:#d4202c;border-color:#d4202c;color:#fff}.bugover .b{background:var(--accent);border-color:var(--accent);color:#14261b}.bugover .x{color:var(--accent)}.bugover .todo{border-color:#44525f}
+.bugstrip{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 0;padding:6px 14px;border-top:2px solid #c9a24a;background:#f3ecd7;color:#1b2530;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.bugstrip>span+span::before{content:"";display:inline-block;width:5px;height:5px;margin:0 12px;border-radius:50%;background:#a07a26;vertical-align:3px}
+.scorecard-main #finish{margin-top:10px}.scorecard-main .crease{display:block;margin-top:10px;font-size:15px}
+.standline .stand>b{font:700 20px/1 "Barlow Condensed",sans-serif;margin:0 2px}.scorecard-main .standline{border-top:0;padding-top:0}
+.conf{color:var(--mute);font-size:13px;white-space:nowrap}
+/* Anything with a hover tip. */
+.scorecard-main [data-tip]{cursor:help}.num{border-radius:4px}.scorecard-main .num:hover{background:color-mix(in srgb,var(--accent) 26%,transparent)}
+.tip{max-width:300px}.tip span{margin-top:2px}
+/* The boxes: each has its own tint, a little stronger on the dark theme. */
+:root[data-theme=light]{--tint-by:13%}@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--tint-by:13%}}
+#clock .meta{margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#clock .meta>div{border-color:color-mix(in srgb,var(--tint,var(--line)) 45%,var(--line));border-top:3px solid var(--tint,var(--line));background:color-mix(in srgb,var(--tint,var(--bg)) var(--tint-by,22%),var(--panel))}
+.t-day{--tint:#dd9a1f}.t-weather{--tint:#3f93d6}.t-light{--tint:#7463c9}.t-ball{--tint:#cf3f3f}.t-umps{--tint:#8b7aa8}.t-pitch{--tint:#4c9f4a}
+#clock .meta :is(.num,.tagwrap,b span:not(.ump):not(.sr)){display:inline;color:inherit;font-size:inherit;text-transform:inherit;letter-spacing:inherit}
+#clock .meta small .num{color:inherit}
+#clock .meta .umptile .ump{display:block;font-size:15px;color:inherit;text-transform:none;letter-spacing:0}
+.umptile i{font-style:normal;font-size:10px;letter-spacing:2px;color:#23794a;vertical-align:1px}:root:not([data-theme=light]) .umptile i{color:#6ee39a}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#clock .meta .umptile small{display:block;margin-top:4px;color:var(--mute);font-size:12px}
+#clock .meta .umptile small.umpkey{display:flex;flex-wrap:wrap;gap:0 10px;padding-top:4px;border-top:1px solid color-mix(in srgb,var(--tint) 40%,transparent)}
+#clock .meta .umpkey>span:not(.sr){display:inline;font-size:12px;text-transform:none;letter-spacing:0;white-space:nowrap}
+.erow{--tint:#c9772b;padding:8px 10px;border:1px solid color-mix(in srgb,var(--tint) 40%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--tint) 9%,var(--panel))}
+.mc details.pitch summary{border-color:color-mix(in srgb,#4c9f4a 45%,var(--line));background:color-mix(in srgb,#4c9f4a 13%,var(--panel))}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]) .umptile i{color:#23794a}:root:not([data-theme=dark]) .warn{color:var(--ball)}}
+/* A mood's label is always in plain ink: .warn above is for warnings in running text. */
+:root .mood.mood.mood{color:var(--ink)}
+@media(max-width:1180px){.bug{grid-template-columns:minmax(0,1fr) auto}.bugteam{grid-column:1/-1;border-bottom:1px solid var(--line)}.bugtot{flex:1;grid-template-columns:minmax(0,1fr) auto;align-items:center}.teamname{font-size:22px}.bugbat{border-left:0}}
+@media(max-width:640px){.bug{grid-template-columns:minmax(0,1fr)}.bugbowl{border-left:0;border-top:1px solid var(--line)}.crest{min-width:58px;padding:0 9px;font-size:19px}.bugtot{grid-template-columns:minmax(0,1fr);padding:10px 12px}.teamname{font-size:18px}.scoreline .tot{font-size:36px}}
 </style>
 </head>
 <body>
