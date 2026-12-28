@@ -296,7 +296,7 @@ Batter confidence (0-1) starts from Form (1-20) and grows with balls faced (`con
 
 ## Match screen layout
 
-- **Play bar** (`#playbar`): score, this over's dots and the Next ball, Watch over and Next over buttons. It sticks to the top while scrolling.
+- **Play bar** (`#playbar`): score, this over's dots and the Next ball, Watch over and Next over buttons. It sticks to the top while scrolling. Watch over (`watchOver`) plays the over in the 3D window ball by ball, and the scoreboard gets each ball once it has been seen. It stops at a wicket, and Finish the over plays the rest unseen.
 - **Plan tile** (`renderPreview`): the bowler in a strip, then three steps: 1 whole team, 2 this bowler, 3 each batter. The more detailed step wins, as in `tempoFor` and `planOf` in `match/over.ts`. The line under each batter says what will apply and which step it comes from (batting roles, pre-match plans and the captain's choice included). The lock between step 3's two Field boxes (`sharedFields`) gives both batters one field against this bowler, including whoever comes in next. It beats a batter's "Every bowler" field while that bowler is on.
 - **Orders tiles** (`renderOrders`): orders that no step overrides, plus dropdown lists. The side in action comes first and the other folds away, with its step 1 inside.
 
@@ -492,7 +492,7 @@ Only the 3D replays make sound (`visualiser/replaysound.ts`); the flat fallback 
 
 ## The dressing room (`src/engine/match/dressingroom.ts`)
 
-- **Messages** (`SHOUTS`, `sendShout`): one of seven short messages to the two batters in, working for six overs (`SHOUT_OVERS`), one at a time. `shoutChance` decides who takes it in: the manager's standing (`MatchState.respect`, from this season's results and past titles, `coachRespect`), then Teamwork; each message in the last 30 overs makes the next less likely to land. `shoutEffect` is what it does per ball, and is nothing at the wrong moment (no new ball, no part-timer). They reach the engine as `BattingOrders.shouts`, so one sent mid-over applies from the next ball.
+- **Shouts** (the Shout button; `SHOUTS`, `sendShout`): one of seven short messages to the two batters in, working for six overs (`SHOUT_OVERS`), one at a time. `shoutChance` decides who takes it in: the manager's standing (`MatchState.respect`, from this season's results and past titles, `coachRespect`), then Teamwork; each message in the last 30 overs makes the next less likely to land. `shoutEffect` is what it does per ball, and is nothing at the wrong moment (no new ball, no part-timer). They reach the engine as `BattingOrders.shouts`, so one sent mid-over applies from the next ball.
 - **Goals** (`goalOptions`, `settleStand`): put on 50, bat to the break, bat out ten overs, or reach a total by the break. Reaching it adds 0.1 to both batters' confidence and missing it takes 0.07 off, fading 12% an over (`InningsState.lift`). A total outlives a wicket; the others end with the stand.
 - **Moods** (`batterMood`): one label for what matters most (hostile bowling, dot-ball pressure, plays and misses, the last 24 balls, time in) and a mindset (Positive, Balanced, Cautious) from the orders and the batter's nature. A label only describes; it changes nothing. `BallRecord.felt` lets it follow an over ball by ball.
 - **Assistant coach** (`coachWatch`): while the manager's side bats, at most one note every two overs: a new angle, keeper up, short bowling, a leg-side trap, reverse swing, men round the bat, a spread field. Off switch in the batting orders.
