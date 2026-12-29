@@ -468,7 +468,11 @@ Each player is drawn in three to five layers (cloth, skin, padded gear, helmet s
 
 ## How fielders get to the ball
 
-`Take` in `visualiser/fieldmotion.ts` works out, once per ball, how the fielder the engine picked gets there: a run (or a shuffle for a short way) round to the ball, then a take standing, stooping, jumping or in a full-length dive. They dive when they'd otherwise have to run faster than 5.8 m/s, or for a wide one with no time to move. Close catchers may start as the ball is played. Afterwards the ball goes with the hands: in to the chest, or held up from the turf. The back and neck are always put back to their proper lengths (`solid`), so nobody stretches. A dropped catch goes down when the ball reaches the hands; the engine's time for it includes 0.8 s to pick it up again. `tests/fieldmotion.test.ts` checks all of this.
+`Take` in `visualiser/fieldmotion.ts` works out, once per ball, how the fielder the engine picked gets there: a run (or a shuffle for a short way) round to the ball, then a take standing, stooping, jumping or in a full-length dive. They dive when they'd otherwise have to run faster than 5.8 m/s, or for a wide one with no time to move. Close catchers may start as the ball is played. Afterwards the ball goes with the hands: in to the chest, or held up from the turf. The back and neck are always put back to their proper lengths (`solid`), so nobody stretches.
+
+The engine settles a catch at the first point the fielder could reach at full speed. Replays don't show it there: `easiestTake` in `visualiser/replaytimeline.ts` follows the ball's flight for the easiest place to take it, so fielders wait for one that carries to them, go across for a wide one, and only come in or dive forward for one that would drop short. This changes the picture only, never who catches it or the odds. `tests/easiest-take.test.ts` checks it.
+
+A dropped catch goes down when the ball reaches the hands; the engine's time for it includes 0.8 s to pick it up again. `tests/fieldmotion.test.ts` checks all of this.
 
 ## The look of the 3D view
 

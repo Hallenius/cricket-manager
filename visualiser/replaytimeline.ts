@@ -115,6 +115,41 @@ const RUN_TIME = 3.0;
 /** Seconds the engine allows for picking up a dropped catch. */
 const REGATHER = 0.8;
 
+/**
+ * Where and when a catch is taken in the replay. The engine settles who gets to
+ * it, and whether it sticks, at the first point they could reach at full speed.
+ * Shown that way they'd charge in and dive at balls hit straight to them, so
+ * this follows the ball's flight for the easiest place to take it: a fielder
+ * waits for one that will carry, and only comes in (or dives) if it would drop short.
+ */
+export function easiestTake(b: BallRecord, engine: Pt): Pt {
+  const f = b.fielders.find((q) => q.name === b.outcome.fielding?.fielder);
+  if (!f) return engine;
+  const { samples, contactTime, firstBounceT } = b.shot;
+  const land = firstBounceT > contactTime ? firstBounceT : engine.t;
+  const set = contactTime + (f.bowler ? 0.35 : f.d < 21 ? 0.1 : 0.2);
+  const out = (p: Vec3) => Math.hypot(p.x - BATTER_STUMPS_X / 2, p.y);
+  // Never any nearer the rope than where they stood, or where the engine had it caught.
+  const deepest = Math.max(out(f.p), out(engine.p)) + 0.3;
+  const effort = ({ t, p }: Pt) => {
+    const gap = Math.hypot(p.x - f.p.x, p.y - f.p.y), time = Math.max(0.05, t - set), pace = Math.max(0, gap - 0.4) / time;
+    const dive = gap > 1.15 && (pace > 5.6 || (time < 0.75 && gap > 1.5));
+    return gap + (dive ? 3 : 0) + 0.5 * Math.max(0, pace - 4) + 3 * Math.max(0, 0.6 - p.z) + 4 * Math.max(0, p.z - 1.75);
+  };
+  let best = engine, least = effort(engine);
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], z = samples[i];
+    if (z.t > land) break;
+    for (let k = 1; k <= 5; k++) {
+      const q = { t: lerp(a.t, z.t, k / 5), p: lerpV(a.p, z.p, k / 5) };
+      if (q.t < set || q.p.z < 0.15 || q.p.z > 2.6 || out(q.p) > deepest) continue;
+      const e = effort(q);
+      if (e < least - 1e-6) { best = q; least = e; }
+    }
+  }
+  return best;
+}
+
 /** Put together what happened on a ball, from the run-up to the end. */
 export function buildTimeline(b: BallRecord, seed: number): Timeline {
   const w = b.outcome.wicket;
@@ -169,7 +204,7 @@ export function buildTimeline(b: BallRecord, seed: number): Timeline {
       endT = hit.t + (tracked ? 1.8 : 1.1);
     }
   } else if (f && contactT < Infinity) {
-    const stopT = contactT + f.t;
+    let stopT = contactT + f.t;
     const rope = f.kind === 'four' || f.kind === 'six';
     if (rope) {
       // Let it run on over the rope for a moment.
@@ -178,12 +213,17 @@ export function buildTimeline(b: BallRecord, seed: number): Timeline {
       eventT = stopT;
     } else {
       // A drop is timed to when the ball is picked up again; it went down this much earlier.
-      const takeT = f.kind === 'dropped' ? stopT - REGATHER : stopT;
+      let takeT = f.kind === 'dropped' ? stopT - REGATHER : stopT;
+      const inAir = f.kind === 'caught' || f.kind === 'dropped';
+      let where = f.at;
+      if (inAir && where) {
+        const take = easiestTake(b, { t: takeT, p: where });
+        stopT += take.t - takeT; takeT = take.t; where = take.p;
+      }
       path = path.filter((s) => s.t <= takeT);
       if (f.kind !== 'not reached') catcher = f.fielder ?? null;
-      if (f.at) {
-        const inAir = f.kind === 'caught' || f.kind === 'dropped';
-        const p = inAir ? v3(f.at.x, f.at.y, Math.max(0.3, f.at.z)) : v3(f.at.x, f.at.y, Math.max(0.04, f.at.z));
+      if (where) {
+        const p = v3(where.x, where.y, Math.max(inAir ? 0.3 : 0.04, where.z));
         path.push({ t: takeT, p });
         catchAt = p; catchT = takeT;
         if (f.kind === 'dropped') {
